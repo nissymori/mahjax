@@ -19,8 +19,8 @@ from mahjax.common.yaku import Yaku
 # The hand table (0.2 MiB) is left out: XLA folds its copies into the gathers that read them.
 TABLES = {
     "yaku": Yaku.CACHE.shape,
-    "shanten": Shanten.CACHE.shape,
-    "flat shanten": Shanten.CACHE_FLAT.shape,
+    "shanten index": Shanten.CACHE_INDEX.shape,
+    "shanten costs": Shanten.CACHE_COSTS.shape,
 }
 
 

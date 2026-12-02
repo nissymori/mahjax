@@ -1,3 +1,4 @@
+import importlib.resources as resources
 import json
 import unittest
 from pathlib import Path
@@ -9,6 +10,20 @@ import numpy as np
 from mahjax.common.shanten import Shanten
 
 jitted_number = jax.jit(Shanten.number)
+
+
+def test_shanten_costs_match_every_row_of_the_shipped_table():
+    """For each of the 5**9 + 5**7 codes, the costs read from ``Shanten.CACHE_COSTS``
+    are the cumulative sums of that code's row in the shipped table."""
+    with resources.as_file(resources.files("mahjax._src.cache").joinpath("shanten_cache.npz")) as path:
+        with np.load(path, allow_pickle=False) as data:
+            table = data["data"].astype(np.int64)
+    zero = np.zeros((len(table), 1), dtype=np.int64)
+    without_pair = np.concatenate([zero, np.cumsum(table[:, :4], axis=1)], axis=1)
+    with_pair = table[:, 4:5] + np.concatenate([zero, np.cumsum(table[:, 5:], axis=1)], axis=1)
+    costs = np.asarray(jax.jit(lambda codes: Shanten.CACHE_COSTS[Shanten.CACHE_INDEX[codes]])(jnp.arange(len(table))))
+    np.testing.assert_array_equal(costs[:, 0], without_pair)
+    np.testing.assert_array_equal(costs[:, 1], with_pair - without_pair)
 
 
 class TestShanten(unittest.TestCase):
