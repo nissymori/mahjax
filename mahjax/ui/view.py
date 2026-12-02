@@ -545,7 +545,7 @@ def _add_glass(rules: Rules, state: Any, seat: int, reveal: bool, view: Dict[str
         view["drawnGlass"] = drawn_glass if drawn is not None else None
         return
     shown = [t for t, g in zip(tiles, glass) if g]
-    if drawn_glass:
+    if drawn is not None and drawn_glass:
         shown.remove(drawn)
     view["glassTiles"] = shown
     view["drawnShown"] = drawn if drawn_glass else None

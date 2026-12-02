@@ -12,9 +12,9 @@ from mahjax.core import Env, EnvId, available_envs, make, rule_based_player
 # trace keeps that trace's tracers, which the next trace trips over.
 from mahjax.mahjong_3p import players as _players_3p  # noqa: F401
 from mahjax.mahjong_4p import players as _players_4p  # noqa: F401
-from mahjax.washizu_4p import players as _players_washizu  # noqa: F401
 from mahjax.mahjong_4p.config import NO_RED, RED
 from mahjax.mahjong_4p.state import State, default_state
+from mahjax.washizu_4p import players as _players_washizu  # noqa: F401
 
 __version__ = "0.3.3"
 

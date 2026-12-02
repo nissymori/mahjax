@@ -302,7 +302,7 @@ class Rules:
                 if is_red(target):
                     tiles[0] = target
                 called = 3
-            meld = {"kind": kind, "tiles": tiles, "called": called, "from": from_seat}
+            meld: Dict[str, Any] = {"kind": kind, "tiles": tiles, "called": called, "from": from_seat}
             if self.is_washizu:
                 meld["opaque"] = self._meld_opaque(state, seat, i, kind, target_type, from_seat)
             out.append(meld)

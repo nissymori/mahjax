@@ -333,7 +333,7 @@ def _prepare_next_round_assets(
     state: State,
     rng: PRNGKey,
     game_config: Optional[GameConfig] = None,
-) -> Tuple[Array, Array, Array, Array, Array]:
+) -> Tuple[Array, ...]:
     """Deal the next round's wall from ``rng`` (the key given to ``step``), for ``state``'s table.
     On a table with glass tiles a sixth item follows: the opaque flag of each wall position."""
     config = _resolve_game_config(game_config)
@@ -1427,7 +1427,7 @@ def _open_kan(state: State, game_config: Optional[GameConfig] = None):
     l_p = state.round_state.last_player
     if glass.has_glass(state.constants):
         slot = state.players.meld_counts[c_p]
-        bits, leaves = glass.meld_from_call(state, c_p, l_p, state.round_state.target, Action.OPEN_KAN, FALSE)
+        bits, leaves = glass.meld_from_call(state, c_p, l_p, state.round_state.target, jnp.int32(Action.OPEN_KAN), FALSE)
     state = _accept_riichi(state, game_config)
     state = _clear_furiten_by_pass(state, c_p)
     src = _seats_after(l_p, c_p, state.constants.NUM_PLAYERS)
@@ -1940,7 +1940,7 @@ def _special_next_round(
     key: PRNGKey,
     game_config: Optional[GameConfig] = None,
     *,
-    prepared_next_round: Optional[Tuple[Array, Array, Array, Array, Array]] = None,
+    prepared_next_round: Optional[Tuple[Array, ...]] = None,
 ) -> State:
     """After a special abortive draw the dealer deals again, with one more honba."""
     if prepared_next_round is None:
@@ -2098,7 +2098,7 @@ def _next_round(
     key: PRNGKey,
     game_config: Optional[GameConfig] = None,
     *,
-    prepared_next_round: Optional[Tuple[Array, Array, Array, Array, Array]] = None,
+    prepared_next_round: Optional[Tuple[Array, ...]] = None,
 ) -> State:
     """
     Move to the next round (``key`` deals the new wall)

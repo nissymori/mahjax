@@ -38,7 +38,7 @@ EVENTS = (
 )
 
 
-def main():
+def main():  # noqa: C901
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--src", default=REPO, help="the source tree to import mahjax from")
     p.add_argument("--round-mode", default="single")
