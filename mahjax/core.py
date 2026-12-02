@@ -23,6 +23,7 @@ from mahjax._src.types import Array, ArrayLike, PRNGKey
 if TYPE_CHECKING:
     from mahjax.mahjong_3p.env import Mahjong3p
     from mahjax.mahjong_4p.env import Mahjong4p
+    from mahjax.washizu_4p.env import MahjongWashizu
 
 TRUE = jnp.bool_(True)
 FALSE = jnp.bool_(False)
@@ -32,6 +33,7 @@ EnvId = Literal[
     "red_4p",
     "no_red_3p",
     "red_3p",
+    "washizu",
 ]
 
 
@@ -195,7 +197,7 @@ def available_envs() -> Tuple[EnvId, ...]:
 
         ```py
         mahjax.available_envs()
-        ('no_red_4p', 'red_4p', 'no_red_3p', 'red_3p')
+        ('no_red_4p', 'red_4p', 'no_red_3p', 'red_3p', 'washizu')
         ```
     """
     games = get_args(EnvId)
@@ -211,10 +213,14 @@ def make(env_id: Literal["no_red_3p", "red_3p"], **kwargs: Any) -> "Mahjong3p": 
 
 
 @overload
-def make(env_id: EnvId, **kwargs: Any) -> "Union[Mahjong4p, Mahjong3p]": ...
+def make(env_id: Literal["washizu"], **kwargs: Any) -> "MahjongWashizu": ...
 
 
-def make(env_id: EnvId, **kwargs) -> "Union[Mahjong4p, Mahjong3p]":  # noqa: C901
+@overload
+def make(env_id: EnvId, **kwargs: Any) -> "Union[Mahjong4p, Mahjong3p, MahjongWashizu]": ...
+
+
+def make(env_id: EnvId, **kwargs) -> "Union[Mahjong4p, Mahjong3p, MahjongWashizu]":  # noqa: C901
     """Load the specified environment.
 
     !!! example "Example usage"
@@ -230,6 +236,7 @@ def make(env_id: EnvId, **kwargs) -> "Union[Mahjong4p, Mahjong3p]":  # noqa: C90
     """
     from mahjax.mahjong_3p.env import Mahjong3p
     from mahjax.mahjong_4p.env import Mahjong4p
+    from mahjax.washizu_4p.env import MahjongWashizu
 
     if env_id in ("no_red_4p", "red_4p", "no_red_3p", "red_3p"):
         env_cls = Mahjong4p if env_id.endswith("_4p") else Mahjong3p
@@ -238,6 +245,10 @@ def make(env_id: EnvId, **kwargs) -> "Union[Mahjong4p, Mahjong3p]":  # noqa: C90
         if env_id.startswith("no_red_"):
             return env_cls(game_config=env_cls.NO_RED, **kwargs)
         return env_cls(**kwargs)
+    elif env_id == "washizu":
+        # Washizu mahjong (鷲巣麻雀): Tenhou's 4-player rules without red fives, glass tiles,
+        # no dead wall (``mahjax.washizu_4p``).
+        return MahjongWashizu(**kwargs)
     else:
         raise ValueError(
             f"Wrong env_id '{env_id}' is passed. Available ids are: \n{available_envs()}"
@@ -260,6 +271,9 @@ def rule_based_player(state: Any, rng: PRNGKey) -> Array:
     """
     from mahjax.mahjong_3p.players import rule_based_player as play_3p
     from mahjax.mahjong_4p.players import rule_based_player as play_4p
+    from mahjax.washizu_4p.players import rule_based_player as play_washizu
 
+    if getattr(state.constants, "GLASS_TILES", False):
+        return play_washizu(state, rng)
     play = play_3p if state.constants.NUM_PLAYERS == 3 else play_4p
     return play(state, rng)
