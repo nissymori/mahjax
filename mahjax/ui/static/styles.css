@@ -258,6 +258,15 @@ img.tile {
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35);
 }
 
+/* The Washizu table (鷲巣麻雀): a glass tile. Its face shows through a pale blue, clear
+   body, so that it reads apart from the opaque tiles at a glance, wherever it lies:
+   in a hand (anyone's), a river, a meld or among the indicators. */
+img.tile.glass {
+  background: linear-gradient(160deg, rgba(236, 250, 255, 0.92), rgba(176, 222, 246, 0.72));
+  box-shadow: 0 0 0 1px rgba(64, 150, 210, 0.95), inset 0 0 0.25em rgba(255, 255, 255, 0.9);
+  opacity: 0.9;
+}
+
 /* A tile turned on its side is H wide and W tall. Give the slot exactly those
    dimensions so the row's flex-end alignment puts its bottom edge on the same
    line as every upright tile beside it. */
@@ -468,6 +477,13 @@ img.tile {
   border-radius: calc(var(--u) * 0.6);
   box-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.6) rgba(0, 0, 0, 0.2);
   cursor: pointer;
+}
+/* Washizu: the opaque kind of a call names itself beside its tiles. */
+.actions .choice-label {
+  align-self: center;
+  margin-left: calc(var(--u) * 0.4);
+  font-size: calc(var(--u) * 1.6);
+  white-space: nowrap;
 }
 .actions .choice:hover { border-color: var(--accent); }
 

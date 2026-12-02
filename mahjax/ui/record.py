@@ -477,7 +477,10 @@ def unstack_states(states: Any) -> List[Any]:
 
 
 def env_id_of(state: Any) -> str:
-    """The UI rules for a state. Its preset is not stored, so a wall with red fives means a red one."""
+    """The UI rules for a state. Its preset is not stored, so a wall with red fives means a red one;
+    a table with glass tiles is the Washizu one."""
+    if getattr(state.constants, "GLASS_TILES", False):
+        return "washizu"
     has_red = bool((np.asarray(state.round_state.deck) >= 34).any())
     return f"{'red' if has_red else 'no_red'}_{int(state.constants.NUM_PLAYERS)}p"
 

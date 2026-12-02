@@ -63,7 +63,7 @@ class _RevalidatedFiles(StaticFiles):
 
 
 class CreateGame(BaseModel):
-    env_id: Literal["red_4p", "no_red_4p", "red_3p", "no_red_3p"] = "red_4p"
+    env_id: Literal["red_4p", "no_red_4p", "red_3p", "no_red_3p", "washizu"] = "red_4p"
     round_mode: Literal["single", "east", "half"] = "half"
     agent_id: Optional[str] = None
     seed: Optional[int] = Field(None, ge=0, lt=2**31)
