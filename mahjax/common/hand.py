@@ -14,6 +14,7 @@
 
 
 import importlib.resources as resources
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -39,6 +40,13 @@ POWERS_OF_5_FULL = jnp.concatenate(
         5 ** jnp.arange(8, -1, -1),
     ]
 )
+_SUIT_ONEHOT = jnp.asarray(
+    (np.arange(Tile.NUM_TILE_TYPE)[:, None] // 9 == np.arange(3)).astype(np.int32)
+)
+_TILE_PLACE = jnp.pad(POWERS_OF_5_FULL.astype(jnp.int32), (0, 7))
+_HONOR_MASK = jnp.arange(Tile.NUM_TILE_TYPE) >= 27
+_ORPHAN_MASK = jnp.zeros(Tile.NUM_TILE_TYPE, dtype=jnp.bool_).at[THIRTEEN_ORPHAN_IDX].set(True)
+_BLACK_FIVES = jnp.array([Tile.BLACK_FIVE[suit] for suit in ("m", "p", "s")], dtype=jnp.int32)
 
 
 class Hand:
@@ -240,10 +248,56 @@ class Hand:
         return jax.vmap(lambda tile_type: (hand_34[tile_type] != 4) & Hand.can_ron(hand_34, tile_type))(jnp.arange(Tile.NUM_TILE_TYPE)).any()
 
     @staticmethod
-    def can_riichi(hand: Array):
+    def discard_waits(hand: Array) -> Array:
+        """Return the (34, 34) ron table indexed by discard and winning tile.
+
+        Accepts either a 34-type or 37-slot red-five count hand. A discard of an
+        absent tile leaves the hand unchanged.
+        """
+        hand = Hand.to_34(hand).astype(jnp.int32)
+        held = (hand > 0).astype(jnp.int32)
+        after_discard = hand - held
+        # Only a discard of the winning tile changes its count before the draw.
+        counts = hand[None, :] - jnp.eye(Tile.NUM_TILE_TYPE, dtype=jnp.int32) * held[:, None]
+        can_add = counts < 4
+
+        def tally(value: Callable[[Array], Array], mask: ArrayLike = True) -> Array:
+            base = value(hand)
+            after_i = jnp.where(mask, base, 0).sum(dtype=jnp.int32)
+            after_i = after_i + jnp.where(mask, value(after_discard) - base, 0)
+            return after_i[:, None] + jnp.where(mask, value(counts + 1) - value(counts), 0)
+
+        def is_pair(count: Array) -> Array:
+            return (count == 2).astype(jnp.int32)
+
+        # Compute each suit once, then subtract and add the changed tile's contribution.
+        suit_change = _SUIT_ONEHOT[None, :, :] - (held[:, None] * _SUIT_ONEHOT)[:, None, :]
+        suit_sums = hand[:27].reshape(3, 9).sum(axis=1, dtype=jnp.int32) + suit_change
+        places = _TILE_PLACE[:, None] * _SUIT_ONEHOT
+        codes = (hand[:27] * _TILE_PLACE[:27]).reshape(3, 9).sum(axis=1, dtype=jnp.int32)
+        codes = codes + places[None, :, :] - (held[:, None] * places)[:, None, :]
+        # Adding a fifth copy can carry in base 5 or exceed the cache range.
+        suits_valid = Hand.cache(jnp.where(can_add[:, :, None], codes, 0)).all(axis=-1)
+        heads = (suit_sums % 3 == 2).sum(axis=-1, dtype=jnp.int32) + tally(is_pair, _HONOR_MASK)
+        invalid_honors = tally(lambda count: ((count == 1) | (count == 4)).astype(jnp.int32), _HONOR_MASK)
+        normal = suits_valid & (heads == 1) & (invalid_honors == 0)
+        seven_pairs = tally(is_pair) == 7
+        thirteen_orphans = (tally(lambda count: (count > 0).astype(jnp.int32), _ORPHAN_MASK) == 13) & (
+            tally(lambda count: count, _ORPHAN_MASK) == 14
+        )
+        return can_add & (normal | seven_pairs | thirteen_orphans)
+
+    @staticmethod
+    def riichi_discard_mask(hand: Array) -> Array:
+        """Return the held discards that leave tenpai, with the same layout as hand."""
+        tenpai = Hand.discard_waits(hand).any(axis=1)
         if hand.shape[0] == Tile.NUM_TILE_TYPE_WITH_RED:
-            return jax.vmap(lambda i: (hand[i] != 0) & Hand.is_tenpai(Hand.sub(hand, i)))(jnp.arange(Tile.NUM_TILE_TYPE_WITH_RED)).any()
-        return jax.vmap(lambda i: (hand[i] != 0) & Hand.is_tenpai(Hand.sub(hand, i)))(jnp.arange(Tile.NUM_TILE_TYPE)).any()
+            tenpai = jnp.concatenate([tenpai, tenpai[_BLACK_FIVES]])
+        return tenpai & (hand > 0)
+
+    @staticmethod
+    def can_riichi(hand: Array) -> Array:
+        return Hand.riichi_discard_mask(hand).any()
 
     @staticmethod
     def can_kyuushu(hand: Array) -> Array:

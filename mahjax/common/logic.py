@@ -1576,12 +1576,7 @@ def _riichi(state: State):
     - Generate the legal action for the player after RIICHI
     """
     c_p = state.current_player
-    discard_candidates = jax.vmap(Hand.is_tenpai)(
-        jax.vmap(Hand.sub, in_axes=(None, 0))(
-            state.players.hand_with_red[c_p], jnp.arange(Tile.NUM_TILE_TYPE_WITH_RED)
-        )
-    )
-    legal_action_mask_for_discard = discard_candidates & (state.players.hand_with_red[c_p] > 0)
+    legal_action_mask_for_discard = Hand.riichi_discard_mask(state.players.hand_with_red[c_p])
     player_mask = state.constants.ZERO_MASK_1D.at[: Tile.NUM_TILE_TYPE_WITH_RED].set(legal_action_mask_for_discard)
     player_mask = player_mask.at[state.round_state.last_draw].set(
         (state.players.hand_with_red[c_p, state.round_state.last_draw] >= 2)
