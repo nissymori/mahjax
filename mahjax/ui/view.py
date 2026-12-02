@@ -589,10 +589,8 @@ def build_view(
         # rivers hold 70 tiles, which is when ``remaining`` (the draws left) reaches 0.
         round_view["doraGlass"] = rules.dora_glass(state)
         round_view["riverTiles"] = rules.river_tiles(state)
-    return {
+    view: Dict[str, Any] = {
         "env": rules.env_id,
-        # Washizu: the discard of the opaque copy of tile t is this id + t.
-        "opaqueBase": rules.OPAQUE_BASE,
         "round": round_view,
         "dealer": int(rs.dealer),
         "current": None if over else int(state.current_player),
@@ -610,6 +608,10 @@ def build_view(
         or bool(result is not None and result.get("gameOver")),
         "step": step,
     }
+    if rules.is_washizu:
+        # The discard of the opaque copy of tile t is this id + t. The other tables do not get the key.
+        view["opaqueBase"] = rules.OPAQUE_BASE
+    return view
 
 
 # ---------------------------------------------------------------- win / result
