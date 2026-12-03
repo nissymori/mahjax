@@ -20,8 +20,8 @@ from mahjax.common.yaku import Yaku
 TABLES = {
     "yaku blocks": Yaku.CACHE_BLOCKS.shape,
     "yaku rows": Yaku.CACHE_ROWS.shape,
-    "shanten": Shanten.CACHE.shape,
-    "flat shanten": Shanten.CACHE_FLAT.shape,
+    "shanten index": Shanten.CACHE_INDEX.shape,
+    "shanten costs": Shanten.CACHE_COSTS.shape,
 }
 
 
