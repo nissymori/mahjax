@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import importlib.resources as resources
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from mahjax.common.action import Action
 from mahjax.common.meld import Meld
@@ -10,6 +13,16 @@ from mahjax.common.yaku import Yaku
 from mahjax.mahjong_4p.state import default_state
 
 from ..mahjong_4p.helpers import compiled_env
+
+
+def test_yaku_table_reads_every_row_of_the_shipped_table() -> None:
+    """The sparse yaku table gives the row of the dense table for each of the 5**9 codes."""
+    with resources.as_file(resources.files("mahjax._src.cache").joinpath("yaku_cache.npz")) as path:
+        with np.load(path, allow_pickle=False) as data:
+            table = data["data"]
+    rows = jax.jit(Yaku._patterns)(jnp.arange(len(table), dtype=jnp.int32))
+    np.testing.assert_array_equal(np.asarray(rows), table)
+    np.testing.assert_array_equal(np.asarray(Yaku.head(0)), table[0] & 0b1111)
 
 
 def test_yaku_red_dora_adds_one_fan_without_changing_fu() -> None:

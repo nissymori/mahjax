@@ -14,10 +14,27 @@ from .meld import EMPTY_MELD, Meld
 from .tile import Tile
 
 
-def load_yaku_cache() -> jnp.ndarray:
+def load_yaku_cache() -> Tuple[jnp.ndarray, jnp.ndarray]:
+    """The yaku table, as the ``blocks`` and ``rows`` that ``Yaku._patterns`` reads.
+
+    The table has a row for each of the 5**9 codes of a suit, but only about 1% of
+    the rows are not zero. As a dense array it takes 22 MiB, and XLA embeds a copy
+    in each compiled computation that reads it. ``rows`` holds the rows that are
+    not zero in the order of their codes, then a zero row. ``blocks[i]`` holds the
+    number of those rows with a code below ``32 * i``, then a word whose bit ``j``
+    is set when the row of code ``32 * i + j`` is not zero. Together they take
+    0.7 MiB.
+    """
     with resources.as_file(resources.files("mahjax._src.cache").joinpath("yaku_cache.npz")) as path:
         with np.load(path, allow_pickle=False) as data:
-            return jnp.asarray(data["data"], dtype=jnp.uint32)
+            table = np.asarray(data["data"], dtype=np.uint32)
+    present = table.any(axis=1)
+    rows = np.concatenate([table[present], np.zeros((1, table.shape[1]), dtype=np.uint32)])
+    present = np.pad(present, (0, -len(present) % 32)).reshape(-1, 32)
+    bits = (present.astype(np.uint32) << np.arange(32, dtype=np.uint32)).sum(axis=1, dtype=np.uint32)
+    count = present.sum(axis=1, dtype=np.uint32)
+    blocks = np.stack([np.cumsum(count, dtype=np.uint32) - count, bits], axis=1)
+    return jnp.asarray(blocks), jnp.asarray(rows)
 
 
 WIND_TILE = jnp.array([27, 28, 29, 30], dtype=jnp.int8)
@@ -215,36 +232,45 @@ class _Internal:
 
 
 class Yaku:
-    CACHE = load_yaku_cache()
+    CACHE_BLOCKS, CACHE_ROWS = load_yaku_cache()
     MAX_PATTERNS = _Internal.MAX_PATTERNS
 
     @staticmethod
+    def _patterns(code: Array) -> Array:
+        """The row of the yaku table for ``code``: its patterns, or zeros."""
+        block = Yaku.CACHE_BLOCKS[code >> 5]
+        bit = jnp.asarray(code & 31, dtype=jnp.uint32)
+        present = ((block[..., 1] >> bit) & 1) == 1
+        rank = block[..., 0] + jax.lax.population_count(block[..., 1] & ((jnp.uint32(1) << bit) - 1))
+        return Yaku.CACHE_ROWS[jnp.where(present, rank, Yaku.CACHE_ROWS.shape[0] - 1)]
+
+    @staticmethod
     def head(code: Array) -> Array:
-        return Yaku.CACHE[code] & 0b1111
+        return Yaku._patterns(code) & 0b1111
 
     @staticmethod
     def chow(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 4 & 0b1111111
+        return Yaku._patterns(code) >> 4 & 0b1111111
 
     @staticmethod
     def pung(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 11 & 0b111111111
+        return Yaku._patterns(code) >> 11 & 0b111111111
 
     @staticmethod
     def n_pung(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 20 & 0b111
+        return Yaku._patterns(code) >> 20 & 0b111
 
     @staticmethod
     def n_double_chow(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 23 & 0b11
+        return Yaku._patterns(code) >> 23 & 0b11
 
     @staticmethod
     def outside(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 25 & 1
+        return Yaku._patterns(code) >> 25 & 1
 
     @staticmethod
     def nine_gates(code: Array) -> Array:
-        return Yaku.CACHE[code] >> 26
+        return Yaku._patterns(code) >> 26
 
     @staticmethod
     def is_pure_straight(chow: Array) -> Array:
