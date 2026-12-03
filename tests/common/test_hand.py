@@ -3,7 +3,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from mahjax.common.action import Action
-from mahjax.common.hand import Hand
+from mahjax.common.hand import THIRTEEN_ORPHAN_IDX, Hand
 from mahjax.common.tile import Tile
 
 
@@ -76,6 +76,53 @@ def test_can_ron_never_waits_on_a_tile_held_four_times() -> None:
     )
 
     assert not bool((can_win & (hands[:, :9] == 4)).any())
+
+
+def test_discard_waits_matches_can_ron() -> None:
+    tiles = jnp.arange(Tile.NUM_TILE_TYPE)
+    empty = jnp.zeros(Tile.NUM_TILE_TYPE, dtype=jnp.int8)
+    hands = jnp.stack([
+        empty,
+        jnp.bincount(jnp.array([0, 1, 4, 6, 9, 10, 11, 15, 18, 20, 22, 27, 30, 32]), length=34),
+        jnp.bincount(jnp.array([0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 27]), length=34),
+        empty.at[::4].set(2).at[24:].set(0).at[33].set(2),
+        empty.at[THIRTEEN_ORPHAN_IDX].set(1).at[4].set(1),
+        empty.at[5].set(2).at[6].set(4).at[8].set(2).at[27].set(3).at[33].set(2),
+        jnp.full_like(empty, 4),  # Some fifth-copy suit codes would exceed the cache range.
+    ]).astype(jnp.int8)
+    candidates = jnp.maximum(hands[:, None, :] - jnp.eye(34, dtype=hands.dtype), 0)
+    ron_for_each_tile = jax.vmap(Hand.can_ron, in_axes=(None, 0))
+    expected = jax.jit(jax.vmap(jax.vmap(ron_for_each_tile, in_axes=(0, None)), in_axes=(0, None)))(
+        candidates, tiles
+    )
+    actual = jax.jit(jax.vmap(Hand.discard_waits))(hands)
+
+    assert actual.shape == (len(hands), 34, 34)
+    assert actual.dtype == jnp.bool_
+    assert jnp.array_equal(actual, expected)
+
+
+def test_riichi_discards_match_tenpai_after_discard() -> None:
+    orphans = jnp.zeros(37, dtype=jnp.int8).at[THIRTEEN_ORPHAN_IDX].set(1)
+    red = Tile.RED_FIVE["m"]
+    black = Tile.BLACK_FIVE["m"]
+    red_only = orphans.at[red].set(1)
+    mixed_fives = jnp.zeros_like(orphans).at[3].set(2).at[black].set(3).at[red].set(1)
+    mixed_fives = mixed_fives.at[6].set(2).at[27].set(3).at[33].set(3)
+    hands = jnp.stack([jnp.zeros_like(orphans), red_only, mixed_fives])
+
+    def reference(hand):
+        return jax.vmap(lambda i: (hand[i] != 0) & Hand.is_tenpai(Hand.sub(hand, i)))(
+            jnp.arange(hand.shape[0])
+        )
+
+    for batch in (hands, jax.vmap(Hand.to_34)(hands)):
+        expected = jax.jit(jax.vmap(reference))(batch)
+        assert jnp.array_equal(jax.jit(jax.vmap(Hand.riichi_discard_mask))(batch), expected)
+        assert jnp.array_equal(jax.jit(jax.vmap(Hand.can_riichi))(batch), expected.any(axis=1))
+
+    assert jnp.array_equal(Hand.riichi_discard_mask(red_only), jnp.arange(37) == red)
+    assert jnp.array_equal(Hand.discard_waits(red_only), Hand.discard_waits(Hand.to_34(red_only)))
 
 
 def test_red_call_logic_matches_expected_reference_cases() -> None:

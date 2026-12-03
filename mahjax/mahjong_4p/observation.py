@@ -192,10 +192,7 @@ def _observe_dict(state: State) -> Dict[str, Array]:
     # meaningful at 3n+2 for held tiles: at 3n+1 the post-discard hand is 3n and
     # ``can_ron`` is structurally False. Unconditional then masked, same lax.cond trap
     # as above. Not cached in state: (34,34) per player, derivable from the hand.
-    _cand = jnp.maximum(hand_c_p_34[None, :] - jnp.eye(Tile.NUM_TILE_TYPE, dtype=hand_c_p_34.dtype), 0)
-    _dcw = jax.vmap(
-        lambda h: jax.vmap(lambda u: Hand.can_ron(h, u))(jnp.arange(Tile.NUM_TILE_TYPE))
-    )(_cand)
+    _dcw = Hand.discard_waits(hand_c_p_34)
 
     # Discard actions are 0..36; 37..70 are self-kan, so the slice stops at 37.
     # ``~state.terminated`` is load-bearing: ``step`` replaces the mask with all-True on
