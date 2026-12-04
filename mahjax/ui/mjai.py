@@ -219,7 +219,7 @@ def encode_step(
 
 def _dahai_event(rules: Rules, pre_state: Any, action: int, actor: int) -> Event:
     tsumogiri = action == rules.TSUMOGIRI
-    tile = int(pre_state.round_state.last_draw) if tsumogiri else action
+    tile = int(pre_state.round_state.last_draw) if tsumogiri else rules.discard_tile(action)
     if tile < 0:
         raise MjaiError("TSUMOGIRI with no drawn tile")
     return {"type": "dahai", "actor": actor, "pai": tile_to_mjai(tile), "tsumogiri": tsumogiri}

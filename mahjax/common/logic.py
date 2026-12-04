@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jnp
 
 from mahjax._src.types import Array, ArrayLike, PRNGKey
+from mahjax.common import glass
 from mahjax.common.action import Action
 from mahjax.common.config import GameConfig
 from mahjax.common.constants import FALSE, INITIAL_HAND_TILES, MAX_KANS_PER_ROUND, SENTINEL_TILE_ID, TILE_RANGE, TRUE
@@ -114,6 +115,13 @@ def _apply_red_five_config(deck: Array, game_config: Optional[GameConfig] = None
     if _resolve_game_config(game_config).use_red_fives:
         return deck
     return Tile.to_tile_type(deck).astype(jnp.int8)
+
+
+def _kan_moves_haitei(constants: Any) -> bool:
+    """Whether a kan (or a kita) moves the haitei line up by one (王牌繰り): a static Python bool.
+    True on every table but the Washizu one, which has no dead wall to keep at 14 tiles: its
+    round ends after the 70th draw from the wall, whatever the kans (``mahjax.washizu_4p``)."""
+    return bool(getattr(constants, "KAN_MOVES_HAITEI", True))
 
 
 def _live_wall_end_ix(state: State) -> jnp.ndarray:
@@ -325,11 +333,13 @@ def _prepare_next_round_assets(
     state: State,
     rng: PRNGKey,
     game_config: Optional[GameConfig] = None,
-) -> Tuple[Array, Array, Array, Array, Array]:
-    """Deal the next round's wall from ``rng`` (the key given to ``step``), for ``state``'s table."""
+) -> Tuple[Array, ...]:
+    """Deal the next round's wall from ``rng`` (the key given to ``step``), for ``state``'s table.
+    On a table with glass tiles a sixth item follows: the opaque flag of each wall position."""
     config = _resolve_game_config(game_config)
     constants = state.constants
-    deck = Tile.from_tile_id_to_tile(jax.random.permutation(rng, constants.TILE_IDS)).astype(jnp.int8)
+    tile_ids = jax.random.permutation(rng, constants.TILE_IDS)
+    deck = Tile.from_tile_id_to_tile(tile_ids).astype(jnp.int8)
     deck = _apply_red_five_config(deck, game_config)
     init_hand_with_red = _deal_hands(deck, constants.NUM_PLAYERS)
     init_hand = jax.vmap(Hand.to_34)(init_hand_with_red)
@@ -339,16 +349,19 @@ def _prepare_next_round_assets(
         face_down.at[0].set(deck[_ura_dora_indicator_ix(state, 0)]) if config.enable_ura_dora else face_down
     )
     can_ron = v_can_win(init_hand, TILE_RANGE)
+    if glass.has_glass(constants):
+        opaque_flags = glass.deck_opaque(tile_ids, constants)
+        return deck, dora_indicators, ura_dora_indicators, init_hand_with_red, can_ron, opaque_flags
     return deck, dora_indicators, ura_dora_indicators, init_hand_with_red, can_ron
 
 
 def _init_for_next_round_from_prepared(
     state: State,
-    prepared: Tuple[Array, Array, Array, Array, Array],
+    prepared: Tuple[Array, ...],
     game_config: Optional[GameConfig] = None,
 ) -> State:
     last_player = jnp.int8(-1)
-    deck, dora_indicators, ura_dora_indicators, init_hand_with_red, can_ron = prepared
+    deck, dora_indicators, ura_dora_indicators, init_hand_with_red, can_ron = prepared[:5]
     state = _replace_state(
         state,
         last_player=last_player,
@@ -389,7 +402,11 @@ def _init_for_next_round_from_prepared(
         last_draw=new_tile,
         target=jnp.int8(-1),
     )
-    return _set_player_hand(state, c_p, hand_with_red[c_p])
+    state = _set_player_hand(state, c_p, hand_with_red[c_p])
+    if glass.has_glass(state.constants):
+        # The opaque copies of the dealt hands and of the dealer's first draw, then the masks.
+        state = glass.split_masks(glass.on_deal(state, prepared[5], next_deck_ix + 1))
+    return state
 
 
 def _calc_wind(east_player: Array, num_players: int) -> Array:
@@ -486,15 +503,21 @@ def _apply_action(
     key: PRNGKey,
     game_config: Optional[GameConfig] = None,
     round_end: Literal["auto", "confirm"] = "auto",
+    opaque_first: Array = FALSE,
 ) -> State:
-    """Compute the state after each kind of action, then pick ``action``'s."""
-    discard_state = _discard(state, action, game_config)
+    """Compute the state after each kind of action, then pick ``action``'s.
+
+    ``opaque_first`` is read only on a table with glass tiles (``mahjax.common.glass``): the
+    discard from the hand, the pon or the chi takes the opaque copy of a type before a glass one."""
+    discard_state = _discard(state, action, game_config, opaque_first=opaque_first)
     kan_state = _kan(state, action, game_config)
     riichi_state = _riichi(state)
     ron_state = _ron(state, game_config)
     tsumo_state = _tsumo(state, game_config)
-    pon_state = _pon(state, action, game_config)
-    chi_state = _chi(state, action, game_config) if state.constants.HAS_CHI else state  # never legal without chi
+    pon_state = _pon(state, action, game_config, opaque_first=opaque_first)
+    chi_state = (  # never legal without chi
+        _chi(state, action, game_config, opaque_first=opaque_first) if state.constants.HAS_CHI else state
+    )
     pass_state = _pass(state, game_config)
     prepared_next_round = _prepare_next_round_assets(state, key, game_config)
     special_next_round_state = _special_next_round(
@@ -599,6 +622,8 @@ def _draw(state: State, game_config: Optional[GameConfig] = None) -> State:
         draw_next=FALSE,
     )
     normal_state = _set_player_hand(normal_state, c_p, hand_with_red[c_p])
+    if glass.has_glass(state.constants):
+        normal_state = glass.on_draw(normal_state, c_p, state.round_state.next_deck_ix)
     return jax.lax.cond(
         is_special_abortive_draw,
         lambda: special_state,
@@ -715,7 +740,9 @@ def _mask_after_draw_in_riichi(
     return mask
 
 
-def _discard(state: State, tile: Array, game_config: Optional[GameConfig] = None) -> State:
+def _discard(
+    state: State, tile: Array, game_config: Optional[GameConfig] = None, *, opaque_first: Array = FALSE
+) -> State:
     """
     Discard a tile from the hand and update the state
     - Move the discarded tile to the river
@@ -725,6 +752,7 @@ def _discard(state: State, tile: Array, game_config: Optional[GameConfig] = None
     - Disable AfterKan and Ippatsu
     - If the player can meld, set the next player (RON > KAN, PON > CHI)
     - Check if the game is ended (abortive_draw_normal (流局))
+    - With glass tiles, the kind that leaves the hand (``opaque_first``; ``mahjax.common.glass``)
     """
     # An open or added kan's new indicator turns over with the kanner's discard, so a ron on it counts.
     state = _reveal_pending_kan_dora(state, game_config)
@@ -734,11 +762,16 @@ def _discard(state: State, tile: Array, game_config: Optional[GameConfig] = None
     is_tsumogiri = tile == Action.TSUMOGIRI
     tile = jnp.where(tile == Action.TSUMOGIRI, state.round_state.last_draw, tile)
     is_riichi = state.players.riichi_declared[c_p]
+    river_ix = state.players.discard_counts[c_p]
+    if glass.has_glass(state.constants):
+        took_opaque = glass.discard_kind(state, c_p, tile, is_tsumogiri, opaque_first)
     river = River.add_discard(
         state.players.river, tile, c_p, state.players.discard_counts[c_p], is_tsumogiri, is_riichi
     )
     n_river = state.players.discard_counts.at[c_p].add(1)
     hand_with_red_row = Hand.sub(state.players.hand_with_red[c_p], tile)
+    if glass.has_glass(state.constants):
+        state = glass.apply_discard(state, c_p, tile, took_opaque, river_ix)
     state = _replace_state(
         state,
         last_draw=jnp.int8(-1),
@@ -1134,10 +1167,13 @@ def _draw_rinshan(state: State, game_config: Optional[GameConfig] = None):
     state = _reveal_pending_kan_dora(state, game_config)
     c_p = state.current_player
     n_kan = state.players.n_kan.sum()
-    rinshan_tile = state.round_state.deck[_rinshan_ix(state, _replacements_drawn(state))]
+    rinshan_ix = _rinshan_ix(state, _replacements_drawn(state))
+    rinshan_tile = state.round_state.deck[rinshan_ix]
     kan_dora_pre_flipped = state.round_state.n_kan_doras.astype(jnp.int32) > n_kan.astype(
         jnp.int32
     )
+    # The haitei line moves with the kan, except on a table without a dead wall (Washizu).
+    haitei_step = 1 if _kan_moves_haitei(state.constants) else 0
 
     def _after_open_or_added_kan(s: State) -> State:
         return _replace_state(
@@ -1146,7 +1182,7 @@ def _draw_rinshan(state: State, game_config: Optional[GameConfig] = None):
             can_after_kan=TRUE,
             n_kan=s.players.n_kan.at[c_p].add(1),
             kan_declared=FALSE,
-            last_deck_ix=s.round_state.last_deck_ix + 1,
+            last_deck_ix=s.round_state.last_deck_ix + haitei_step,
         )
 
     def _after_kan_dora_already_done(s: State) -> State:
@@ -1161,7 +1197,10 @@ def _draw_rinshan(state: State, game_config: Optional[GameConfig] = None):
     state = jax.lax.cond(
         kan_dora_pre_flipped, _after_kan_dora_already_done, _after_open_or_added_kan, state
     )
-    return _draw_replacement(state, rinshan_tile, game_config)
+    state = _draw_replacement(state, rinshan_tile, game_config)
+    if glass.has_glass(state.constants):
+        state = glass.on_draw(state, c_p, rinshan_ix)
+    return state
 
 
 def _draw_replacement(state: State, rinshan_tile: Array, game_config: Optional[GameConfig] = None) -> State:
@@ -1249,9 +1288,12 @@ def _kan(state: State, action, game_config: Optional[GameConfig] = None):
     )
     # 暗槓のみ実際の卓と同様に槓ドラが即開示される。嶺上牌はまだ引かない（``_draw_rinshan``）。
     is_closed_kan = (~is_open_kan) & (~is_added_kan)
+    haitei_step = 1 if _kan_moves_haitei(state.constants) else 0  # 0: no dead wall (Washizu)
     state = jax.lax.cond(
         is_closed_kan,
-        lambda s: _replace_state(_turn_over_kan_dora(s, game_config), last_deck_ix=s.round_state.last_deck_ix + 1),
+        lambda s: _replace_state(
+            _turn_over_kan_dora(s, game_config), last_deck_ix=s.round_state.last_deck_ix + haitei_step
+        ),
         lambda s: s,
         state,
     )
@@ -1329,9 +1371,15 @@ def _closed_kan(state: State, target):
     - Update the hand and meld
     """
     c_p = state.current_player
+    if glass.has_glass(state.constants):
+        slot = state.players.meld_counts[c_p]
+        bits, leaves = glass.meld_from_self_kan(state, c_p, target)
     meld = Meld.init(target + Tile.NUM_TILE_TYPE_WITH_RED, target, src=0)
     state = _append_meld(state, meld, c_p)
-    return _set_player_hand(state, c_p, Hand.closed_kan(state.players.hand_with_red[c_p], target))
+    state = _set_player_hand(state, c_p, Hand.closed_kan(state.players.hand_with_red[c_p], target))
+    if glass.has_glass(state.constants):
+        state = glass.apply_meld(state, c_p, slot, bits, leaves)
+    return state
 
 
 def _added_kan(state: State, target):
@@ -1348,8 +1396,13 @@ def _added_kan(state: State, target):
         Meld.init(target + Tile.NUM_TILE_TYPE_WITH_RED, target, pon_src)
     )
     hand_with_red_row = Hand.added_kan(state.players.hand_with_red[c_p], target)
+    if glass.has_glass(state.constants):
+        bits, leaves = glass.meld_from_self_kan(state, c_p, target)
     pon = state.players.pon.at[(c_p, target)].set(jnp.int8(0))
-    return _set_player_hand(_replace_state(state, melds=melds, pon=pon), c_p, hand_with_red_row)
+    state = _set_player_hand(_replace_state(state, melds=melds, pon=pon), c_p, hand_with_red_row)
+    if glass.has_glass(state.constants):
+        state = glass.apply_meld(state, c_p, pon_idx, bits, leaves, add=True)  # the pon's slot
+    return state
 
 
 def _clear_furiten_by_pass(state: State, c_p: Array) -> State:
@@ -1372,6 +1425,9 @@ def _open_kan(state: State, game_config: Optional[GameConfig] = None):
     """
     c_p = state.current_player
     l_p = state.round_state.last_player
+    if glass.has_glass(state.constants):
+        slot = state.players.meld_counts[c_p]
+        bits, leaves = glass.meld_from_call(state, c_p, l_p, state.round_state.target, jnp.int32(Action.OPEN_KAN), FALSE)
     state = _accept_riichi(state, game_config)
     state = _clear_furiten_by_pass(state, c_p)
     src = _seats_after(l_p, c_p, state.constants.NUM_PLAYERS)
@@ -1389,18 +1445,25 @@ def _open_kan(state: State, game_config: Optional[GameConfig] = None):
         river=river,
         has_nagashi_mangan=state.players.has_nagashi_mangan.at[l_p].set(FALSE),
     )
-    return _set_player_hand(state, c_p, hand_with_red_row)
+    state = _set_player_hand(state, c_p, hand_with_red_row)
+    if glass.has_glass(state.constants):
+        state = glass.apply_meld(state, c_p, slot, bits, leaves)
+    return state
 
 
-def _pon(state: State, action: Array, game_config: Optional[GameConfig] = None):
+def _pon(state: State, action: Array, game_config: Optional[GameConfig] = None, *, opaque_first: Array = FALSE):
     """
     Apply PON
     - Generate a meld from the target
     - Update the hand and meld
+    - With glass tiles, the kinds that leave the hand (``opaque_first``; ``mahjax.common.glass``)
     """
     c_p = state.current_player
     l_p = state.round_state.last_player
     tar = state.round_state.target
+    if glass.has_glass(state.constants):
+        slot = state.players.meld_counts[c_p]
+        bits, leaves = glass.meld_from_call(state, c_p, l_p, tar, action, opaque_first)
     state = _accept_riichi(state, game_config)
     state = _clear_furiten_by_pass(state, c_p)
     src = _seats_after(l_p, c_p, state.constants.NUM_PLAYERS)
@@ -1429,18 +1492,25 @@ def _pon(state: State, action: Array, game_config: Optional[GameConfig] = None):
         ippatsu=jnp.zeros_like(state.players.ippatsu),  # A call ends every ippatsu
         draw_next=FALSE,
     )
-    return _set_player_hand(state, c_p, pon_hand)
+    state = _set_player_hand(state, c_p, pon_hand)
+    if glass.has_glass(state.constants):
+        state = glass.apply_meld(state, c_p, slot, bits, leaves)
+    return state
 
 
-def _chi(state: State, action: Array, game_config: Optional[GameConfig] = None):
+def _chi(state: State, action: Array, game_config: Optional[GameConfig] = None, *, opaque_first: Array = FALSE):
     """
     Apply CHI
     - Generate a meld from the target
     - Update the hand and meld
+    - With glass tiles, the kinds that leave the hand (``opaque_first``; ``mahjax.common.glass``)
     """
     c_p = state.current_player
     tar_p = state.round_state.last_player  # Absolute position
     tar = state.round_state.target
+    if glass.has_glass(state.constants):
+        slot = state.players.meld_counts[c_p]
+        bits, leaves = glass.meld_from_call(state, c_p, tar_p, tar, action, opaque_first)
     state = _accept_riichi(state, game_config)
     state = _clear_furiten_by_pass(state, c_p)
     meld = Meld.init(action, tar, src=jnp.int32(state.constants.NUM_PLAYERS - 1))  # from the left
@@ -1466,7 +1536,10 @@ def _chi(state: State, action: Array, game_config: Optional[GameConfig] = None):
         ippatsu=jnp.zeros_like(state.players.ippatsu),  # A call ends every ippatsu
         draw_next=FALSE,
     )
-    return _set_player_hand(state, c_p, chi_hand)
+    state = _set_player_hand(state, c_p, chi_hand)
+    if glass.has_glass(state.constants):
+        state = glass.apply_meld(state, c_p, slot, bits, leaves)
+    return state
 
 
 def _mask_after_chi(
@@ -1862,7 +1935,7 @@ def _special_next_round(
     key: PRNGKey,
     game_config: Optional[GameConfig] = None,
     *,
-    prepared_next_round: Optional[Tuple[Array, Array, Array, Array, Array]] = None,
+    prepared_next_round: Optional[Tuple[Array, ...]] = None,
 ) -> State:
     """After a special abortive draw the dealer deals again, with one more honba."""
     if prepared_next_round is None:
@@ -2020,7 +2093,7 @@ def _next_round(
     key: PRNGKey,
     game_config: Optional[GameConfig] = None,
     *,
-    prepared_next_round: Optional[Tuple[Array, Array, Array, Array, Array]] = None,
+    prepared_next_round: Optional[Tuple[Array, ...]] = None,
 ) -> State:
     """
     Move to the next round (``key`` deals the new wall)
