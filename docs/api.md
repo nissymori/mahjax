@@ -132,11 +132,11 @@ Held common across all four players.
 
 ## Observation (`env.observe`)
 
-`observe_type="dict"` is the only supported mode. `env.observe(state)` returns a dict of
-arrays describing the table **from the current player's seat**. Everything in it is either
-that player's own private information or public information — no opponent hands, no wall,
-no ura dora. Scalars are 0-d arrays, not length-1 vectors. `env.observation_shape` returns
-the per-key shapes.
+`env.observe(state)` returns a dict of arrays describing the table **from the current player's
+seat**. Everything in it is either that player's own private information or public information —
+no opponent hands, no wall, no ura dora. Scalars are 0-d arrays, not length-1 vectors.
+`env.observation_shape` returns the per-key shapes. MahJax does not build the input of a network
+from it: that function is yours to write (see [Network Input](index.md#network-input)).
 
 Fields with a seat axis are rotated so index 0 is the observer and 1/2/3 are the players to
 the right / across / left.
@@ -195,7 +195,7 @@ concealed hand is 3n+2, where `Hand.can_ron` is structurally `False` for every t
 `env.observe_privileged(state)` returns everything `observe()` does, plus the other players'
 concealed hands. This is **hidden information**: use it for centralised critics, opponent
 modelling, dataset analysis and debugging, never for a policy that will be evaluated or
-deployed against real opponents. It always returns a dict, independent of `observe_type`.
+deployed against real opponents.
 
 | Key | Shape | Type | Meaning |
 | :--- | :---: | :--- | :--- |

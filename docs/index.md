@@ -57,7 +57,6 @@ rng = jax.random.PRNGKey(0)
 env = mahjax.make(
     "red_4p",
     round_mode="single", # "single", "east" (tonpuusen), or "half" (hanchan)
-    observe_type="dict", # "dict" for Transformer, "2D" for CNN
     order_points=[0, 0, 0, 0], # Final score bonuses (uma), in hundreds of points
 )
 
@@ -83,6 +82,24 @@ obs = obs_fn(state)
 # (in a notebook, mahjax.ui.show draws it in the cell's output)
 save_html(jax.tree_util.tree_map(lambda x: x[0], state), "state.html")
 ```
+
+### Network Input
+
+`env.observe(state)` returns what the player to move can see, as a dict of small arrays ([list of keys](api.md#observation-envobserve)).
+MahJax does not build the input of your network: write that function yourself. For example, planes over the 34 tile types for a CNN:
+
+```python
+def features(obs):  # one observation -> (34 tile types, channels)
+    hand = obs["hand"][:, None] > jnp.arange(4)  # at least 1, 2, 3, 4 copies in my hand
+    seen = obs["tiles_seen"][:, None] > jnp.arange(4)  # ... that I can see
+    return jnp.hstack([hand, seen]).astype(jnp.float32)
+
+obs = jax.vmap(env.observe)(state)
+x = jax.vmap(features)(obs)  # (batch_size, 34, 8)
+```
+
+In a training loop, keep `obs` in the rollout and call `features` just before the network: one observation takes about 2 KB, 800 float32 planes more than 100 KB.
+For a Transformer, [`examples/networks/red_feature.py`](https://github.com/nissymori/mahjax/blob/main/examples/networks/red_feature.py) turns the same dict into tokens.
 
 ## User interface
 MahJax includes a web-based UI (FastAPI + JS) that allows you to play against built-in or custom agents directly in your browser.
@@ -136,14 +153,12 @@ You can configure the environment with:
 
 - `id`: the rule set: `red_4p`, `no_red_4p`, `red_3p` or `no_red_3p`
 - `round_mode`: `single` for a single round, `east` for tonpuusen (East-only), or `half` for hanchan (East-South)
-- `observe_type`: `dict` for transformer-style inputs or `2D` for CNN-style inputs
 - `order_points`: final placement bonuses (uma), in hundreds of points like `score`. Defaults to no uma; pass `[300, 100, -100, -300]` for 10-30 uma
 
 ```python
 env = mahjax.make(
     "red_4p",
     round_mode="single",
-    observe_type="dict",
     order_points=[0, 0, 0, 0],
 )
 ```

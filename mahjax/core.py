@@ -229,7 +229,6 @@ def make(env_id: EnvId, **kwargs) -> "Union[Mahjong4p, Mahjong3p, MahjongWashizu
         env = mahjax.make(
             "no_red_4p",
             round_mode="single",  # "single", "east" (tonpuusen), or "half" (hanchan)
-            observe_type="dict", # "dict" for Transformer, "2D" for CNN
             order_points=[0, 0, 0, 0],  # Final score bonuses (uma), in hundreds of points
         )
         ```

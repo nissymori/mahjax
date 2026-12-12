@@ -13,6 +13,7 @@
 # limitations under the License.
 
 
+import warnings
 from types import ModuleType
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple
 
@@ -44,7 +45,7 @@ class MahjongEnv(Env):
     def __init__(
         self,
         round_mode: Literal["single", "east", "half"] = "half",
-        observe_type: str = "dict",
+        observe_type: Optional[str] = None,  # deprecated: there is one observation, a dict
         # No uma by default; in hundreds of points like ``score`` (10-30 uma is [300, 100, -100, -300]).
         order_points: Optional[List[int]] = None,
         game_config: Optional[GameConfig] = None,
@@ -53,8 +54,14 @@ class MahjongEnv(Env):
         num_players = self.State.constants.NUM_PLAYERS
         if round_mode not in ("single", "east", "half"):
             raise ValueError(f"round_mode must be one of ('single', 'east', 'half'), got: {round_mode}")
-        if observe_type == "2D":
-            raise ValueError("observe type 2D is not developed yet")
+        if observe_type is not None:
+            if observe_type != "dict":
+                raise ValueError(f"observe_type is deprecated and must be 'dict', got: {observe_type}")
+            warnings.warn(
+                "observe_type is deprecated and will be removed: the observation is always a dict",
+                FutureWarning,
+                stacklevel=3,  # the caller of mahjax.make
+            )
         if round_end not in ("auto", "confirm"):
             raise ValueError(
                 f"round_end must be one of ('auto', 'confirm'), got: {round_end}"
@@ -63,11 +70,6 @@ class MahjongEnv(Env):
         self.one_round = round_mode == "single"
         # The index of the last regular kyoku: one wind of NUM_PLAYERS kyoku for 'east', two otherwise.
         self.round_limit = jnp.int8(num_players - 1 if round_mode == "east" else 2 * num_players - 1)
-        observation = self.observation
-        self.observe_func = observation._observe_dict if observe_type == "dict" else observation._observe_2D
-        self.observe_privileged_func = (
-            observation._observe_privileged_dict if observe_type == "dict" else observation._observe_privileged_2D
-        )
         self.order_points = [0] * num_players if order_points is None else order_points
         self.game_config = self.RED if game_config is None else game_config
         self.round_end = round_end
@@ -158,18 +160,21 @@ class MahjongEnv(Env):
         return state
 
     def observe(self, state: GameState) -> Dict[str, Array]:
+        """What the player to move can see, as a dict of arrays; the docs list the keys.
+
+        The input of a network is made from it by the user's own function.
+        """
         assert isinstance(state, self.State)
-        return self.observe_func(state)
+        return self.observation._observe(state)
 
     def observe_privileged(self, state: GameState) -> Dict[str, Array]:
         """``observe()`` plus every other player's concealed hand.
 
         HIDDEN INFORMATION -- for centralised critics, opponent modelling and
-        analysis, never for a policy that will face real opponents. Always returns a
-        dict, independent of ``observe_type``: the extra keys have no 2D encoding.
+        analysis, never for a policy that will face real opponents.
         """
         assert isinstance(state, self.State)
-        return self.observe_privileged_func(state)
+        return self.observation._observe_privileged(state)
 
     @property
     def id(self) -> EnvId:
@@ -191,13 +196,7 @@ class MahjongEnv(Env):
 
     @property
     def observation_shape(self) -> Dict[str, Tuple[int, ...]]:
-        """Per-key shapes of the observation.
-
-        ``observe_type='dict'`` is the only supported mode, so the observation is a
-        dict and there is no single array shape to report -- this used to call
-        ``.shape`` on the dict and raise ``AttributeError``. Scalar fields map to
-        ``()``.
-        """
+        """Per-key shapes of the observation. Scalar fields map to ``()``."""
         state = self.State()
         obs = self.observe(state)
         return {key: jnp.shape(value) for key, value in obs.items()}

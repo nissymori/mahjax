@@ -70,7 +70,7 @@ def main():  # noqa: C901
     CALLS = [Action.PON, Action.PON_RED, Action.OPEN_KAN] + list(range(Action.CHI_L, Action.CHI_R_RED + 1))
     CALLS += [Action.PON_OPAQUE, Action.CHI_L_OPAQUE, Action.CHI_M_OPAQUE, Action.CHI_R_OPAQUE]
     CALLS = jnp.array(CALLS)
-    env = mahjax.make("washizu", round_mode=args.round_mode, round_end=args.round_end, observe_type="dict")
+    env = mahjax.make("washizu", round_mode=args.round_mode, round_end=args.round_end)
     single = args.round_mode == "single"
 
     def ttype(x):

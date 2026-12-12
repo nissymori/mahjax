@@ -80,7 +80,7 @@ def main():
     print(f"{'variant':26s} {'ms per step':>11s} {'x single':>9s} {'bytes accessed':>15s}")
     times = {}
     for name, kwargs in VARIANTS.items():
-        env = mahjax.make(args.env, observe_type="dict", **kwargs)
+        env = mahjax.make(args.env, **kwargs)
         times[name], accessed = measure(env, args.batch, args.steps, args.repeat)
         print(f"{name:26s} {times[name]:11.2f} {times[name] / times['single']:9.2f} {accessed:15.3e}", flush=True)
     if args.max_ratio is not None:

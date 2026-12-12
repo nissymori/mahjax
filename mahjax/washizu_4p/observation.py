@@ -1,6 +1,6 @@
 """The observation of the Washizu game: the 4-player observation and what the glass shows.
 
-Every key of ``mahjax.mahjong_4p.observation._observe_dict`` is here with its meaning, computed
+Every key of ``mahjax.mahjong_4p.observation._observe`` is here with its meaning, computed
 with the opaque discards folded into the discards of their types (``glass.merge_kinds``), so that
 ``is_discard_node``, ``last_draw`` and ``discard_can_win`` see every legal discard. Two keys count
 more than on the 4-player table:
@@ -63,30 +63,20 @@ def _glass_keys(state, obs: Dict[str, Array]) -> Dict[str, Array]:
     return obs
 
 
-def _observe_dict(state) -> Dict[str, Array]:
+def _observe(state) -> Dict[str, Array]:
     """The observation of the current player; see the module."""
-    return _glass_keys(state, _obs4._observe_dict(_folded(state)))
+    return _glass_keys(state, _obs4._observe(_folded(state)))
 
 
-def _observe_2D(state) -> None:
-    """TBD"""
-    pass
-
-
-def _observe_privileged_dict(state) -> Dict[str, Array]:
-    """``_observe_dict`` plus the other players' concealed hands (HIDDEN INFORMATION; see
-    ``mahjax.mahjong_4p.observation._observe_privileged_dict``), and their opaque copies:
+def _observe_privileged(state) -> Dict[str, Array]:
+    """``_observe`` plus the other players' concealed hands (HIDDEN INFORMATION; see
+    ``mahjax.mahjong_4p.observation._observe_privileged``), and their opaque copies:
 
     - others_opaque: (3, 34) bool, rows right, across, left: the hand holds the opaque copy."""
-    obs = _glass_keys(state, _obs4._observe_privileged_dict(_folded(state)))
+    obs = _glass_keys(state, _obs4._observe_privileged(_folded(state)))
     others = (jnp.arange(1, NUM_PLAYERS) + state.current_player) % NUM_PLAYERS
     obs["others_opaque"] = state.players.opaque[others]
     return obs
 
 
-def _observe_privileged_2D(state) -> None:
-    """TBD"""
-    pass
-
-
-__all__ = ["_observe_dict", "_observe_privileged_dict"]
+__all__ = ["_observe", "_observe_privileged"]

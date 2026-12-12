@@ -46,7 +46,7 @@ def run(args):
     if args.steps % args.chunk:
         sys.exit("--steps must be a multiple of --chunk")
     batch = args.batch
-    env = mahjax.make(args.env, round_mode=args.round_mode, round_end=args.round_end, observe_type="dict")
+    env = mahjax.make(args.env, round_mode=args.round_mode, round_end=args.round_end)
     v_init, v_step, v_observe = jax.vmap(env.init), jax.vmap(env.step), jax.vmap(env.observe)
 
     def body(carry, _):

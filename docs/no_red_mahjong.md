@@ -5,7 +5,7 @@
 ```py
 import mahjax
 
-env = mahjax.make("no_red_4p", observe_type="dict")
+env = mahjax.make("no_red_4p")
 ```
 
 `no_red_4p` is `red_4p` with the `NO_RED` rule preset, so this is the same as:
@@ -14,7 +14,7 @@ env = mahjax.make("no_red_4p", observe_type="dict")
 from mahjax.mahjong_4p.config import NO_RED
 from mahjax.mahjong_4p.env import Mahjong4p
 
-env = Mahjong4p(round_mode="half", observe_type="dict", game_config=NO_RED)
+env = Mahjong4p(round_mode="half", game_config=NO_RED)
 ```
 
 ## Rules
@@ -30,7 +30,7 @@ Everything else is `red_4p`'s: calls, riichi, furiten, kans and dora, scoring an
 
 ## State, observation and actions
 
-`no_red_4p` uses `red_4p`'s state layout, dict observation ([API](api.md#observation-envobserve)) and 87-wide action space. Under `NO_RED`:
+`no_red_4p` uses `red_4p`'s state layout, observation ([API](api.md#observation-envobserve)) and 87-wide action space. Under `NO_RED`:
 
 - `is_red` is always `False`.
 - The red-five calls (`PON_RED`, `CHI_L_RED`, `CHI_M_RED`, `CHI_R_RED`) and `KYUUSHU` are never legal.

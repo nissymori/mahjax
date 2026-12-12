@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import warnings
+
 import jax
 import jax.numpy as jnp
+import pytest
 
+import mahjax
 from mahjax.common.action import Action
 from mahjax.common.logic import _draw, _init, _mask_after_draw, _step
 from mahjax.common.tile import Tile
@@ -60,6 +64,16 @@ def test_red_invalid_style_raises() -> None:
     import pytest as _pytest
     with _pytest.raises(ValueError):
         Mahjong4p(round_end="bogus")  # type: ignore[arg-type]
+
+
+def test_observe_type_is_deprecated() -> None:
+    with pytest.warns(FutureWarning, match="observe_type"):
+        mahjax.make("red_4p", observe_type="dict")
+    with pytest.raises(ValueError, match="observe_type"):
+        mahjax.make("red_4p", observe_type="2D")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mahjax.make("red_4p")
 
 
 def test_public_state_layout_and_defaults_for_red_env() -> None:
