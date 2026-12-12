@@ -5,7 +5,7 @@
 ```py
 import mahjax
 
-env = mahjax.make("red_4p", observe_type="dict")
+env = mahjax.make("red_4p")
 ```
 
 or load the environment class directly:
@@ -16,7 +16,6 @@ from mahjax.mahjong_4p.env import Mahjong4p
 
 env = Mahjong4p(
     round_mode="half",
-    observe_type="dict",
     game_config=RED,
 )
 ```
@@ -81,7 +80,7 @@ The shared `hand` array (tile-type histogram in `[0, 33]` space) is also still k
 | Version | `beta` |
 | Number of players | `4` |
 | Number of actions | `87` |
-| Observation types | `dict`, `2D` |
+| Observation | a dict of arrays ([reference](api.md#observation-envobserve)) |
 | Reward shape | `(4,)` |
 | Reward semantics | score deltas in hundreds of points |
 
@@ -105,11 +104,9 @@ The action space (87 actions):
 | `85` | `KYUUSHU` |
 | `86` | `DUMMY` (only legal under `round_end="confirm"`) |
 
-## Dict Observation
+## Observation
 
-The current training-oriented observation is `dict`. It is the format we recommend if you need a structured observation today, though we still reserve the right to revise it in future releases.
-
-The returned dictionary contains:
+`env.observe(state)` returns a dict of arrays. We still reserve the right to revise it in future releases.
 
 The full per-key table — shapes, ranges and the reasoning behind each field — lives in
 [api.md](api.md#observation-envobserve). It is kept in one place on purpose: two copies of
@@ -142,10 +139,6 @@ The semantics are:
 - `RON` is recorded once everyone who can ron the tile has answered, one entry per winner in turn order from the discarder
 
 For `red_4p`, discard tiles are in `[0, 36]` because red fives have dedicated tile ids in the action space, while raw action ids are in `[0, 86]`.
-
-## 2D Observation
-
-`observe_type="2D"` is available, but we do not consider its design finalized yet. If you need a representation whose semantics are less likely to move, prefer `dict`.
 
 ## Rewards
 

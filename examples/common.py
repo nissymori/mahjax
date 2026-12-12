@@ -57,5 +57,4 @@ def get_network_cls(env_name: str):
 
 def attach_dataset_metadata(dataset: Dict[str, Any], env_name: str) -> Dict[str, Any]:
     dataset["env_name"] = env_name
-    dataset["observe_type"] = "dict"
     return dataset

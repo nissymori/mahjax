@@ -1,4 +1,4 @@
-"""Rollout invariants for ``_observe_dict``.
+"""Rollout invariants for ``_observe``.
 
 ``test_observe.py`` builds one hand-crafted state and observes it once, so it can
 only check plumbing: it never steps the env, never crosses a round boundary and
@@ -24,7 +24,7 @@ import pytest
 
 from mahjax.common.shanten import Shanten
 from mahjax.mahjong_4p.constants import MAX_DORA_INDICATORS
-from mahjax.mahjong_4p.observation import _observe_dict, _observe_privileged_dict
+from mahjax.mahjong_4p.observation import _observe, _observe_privileged
 
 from ..helpers import compiled_env
 
@@ -36,7 +36,7 @@ def _rollout(seed: int, num_steps: int = ROLLOUT_STEPS):
     """Random-policy rollout. Yields (state, obs) before each action."""
     env = compiled_env(round_mode="half")
     step = env.step
-    observe = jax.jit(_observe_dict)
+    observe = jax.jit(_observe)
 
     key = jax.random.PRNGKey(seed)
     key, sub = jax.random.split(key)
@@ -63,7 +63,7 @@ def rollout():
 @pytest.fixture(scope="module")
 def privileged(rollout):
     """``observe_privileged`` of every rollout state, computed once for the tests below."""
-    observe_privileged = jax.jit(_observe_privileged_dict)
+    observe_privileged = jax.jit(_observe_privileged)
     return [observe_privileged(state) for state, _ in rollout]
 
 
@@ -145,7 +145,7 @@ def test_shanten_count_matches_the_observed_seats_hand(rollout):
     This used to be the regression guard for a staleness bug: the field was cached on
     ``RoundState`` and the round-advance path rebuilt RoundState from defaults, so it
     read 0 (== tenpai) on the first observation of every round after the first. It is
-    now computed inside ``_observe_dict`` from ``hand[current_player]``, which makes
+    now computed inside ``_observe`` from ``hand[current_player]``, which makes
     that bug unrepresentable -- so this assertion is close to tautological and is kept
     only as a cheap guard that the observation reads the OBSERVER's hand and not
     another seat's.
@@ -244,7 +244,7 @@ def test_last_draw_is_masked_during_a_robbing_kan_window():
         ),
     )
 
-    obs = _observe_dict(state)
+    obs = _observe(state)
     assert not bool(obs["is_discard_node"]), "chankan node is not a discard node"
     assert int(obs["last_draw"]) == -1, (
         f"leaked the declarer's draw ({private_draw}) to the responder"
@@ -258,7 +258,7 @@ def test_last_draw_is_reported_to_the_player_who_drew_it():
     """The mask must not cost the drawer their own information."""
     env = compiled_env(round_mode="half")
     state = env.init(jax.random.PRNGKey(11))
-    obs = _observe_dict(state)
+    obs = _observe(state)
     assert bool(obs["is_discard_node"]), "the dealer's opening node should allow a discard"
     assert int(obs["last_draw"]) == int(state.round_state.last_draw)
     assert int(obs["last_draw"]) >= 0
@@ -286,7 +286,7 @@ def test_is_discard_node_is_false_at_terminal_states():
 
     assert bool(state.terminated), "rollout never terminated"
     assert bool(np.asarray(state.legal_action_mask).all()), "expected the all-True mask"
-    assert not bool(_observe_dict(state)["is_discard_node"])
+    assert not bool(_observe(state)["is_discard_node"])
 
 
 def test_is_discard_node_is_true_for_3n_plus_2_hands(rollout):
@@ -373,7 +373,7 @@ def test_wall_remaining_starts_at_seventy():
     env = compiled_env(round_mode="half")
     state = env.init(jax.random.PRNGKey(5))
     # init() already dealt and drew for the dealer, so one tile is off the wall.
-    assert int(_observe_dict(state)["wall_remaining"]) == 69
+    assert int(_observe(state)["wall_remaining"]) == 69
 
 
 def test_wall_remaining_matches_the_visualization_formula(rollout):
@@ -566,13 +566,13 @@ def test_observation_module_imports_standalone():
     """``observation`` must not require ``env`` to have been imported first.
 
     The circular import cost a real benchmark job (speed_benchmark job 9343550
-    died at ``from mahjax.mahjong_4p.observation import _observe_dict``).
+    died at ``from mahjax.mahjong_4p.observation import _observe``).
     """
     import subprocess
     import sys
 
     result = subprocess.run(
-        [sys.executable, "-c", "import mahjax.mahjong_4p.observation as m; assert m._observe_dict"],
+        [sys.executable, "-c", "import mahjax.mahjong_4p.observation as m; assert m._observe"],
         capture_output=True,
         text=True,
     )

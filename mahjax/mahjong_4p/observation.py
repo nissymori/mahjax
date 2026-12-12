@@ -44,7 +44,7 @@ def hand_counts_to_idx(counts: Array, fill: int = -1, hand_size: int = 14) -> Ar
     out = jnp.where(out == fill, fill, out).astype(jnp.int32)
     return out
 
-def _observe_dict(state: State) -> Dict[str, Array]:
+def _observe(state: State) -> Dict[str, Array]:
     """Observation for the current player. Every field is either the current
     player's own private information or public information; nothing here is
     hidden from a human sitting in that seat.
@@ -369,15 +369,8 @@ def _observe_dict(state: State) -> Dict[str, Array]:
     }
 
 
-def _observe_2D(state: State) -> None:
-    """
-    TBD
-    """
-    pass
-
-
-def _observe_privileged_dict(state: State) -> Dict[str, Array]:
-    """``_observe_dict`` plus the OTHER players' concealed hands.
+def _observe_privileged(state: State) -> Dict[str, Array]:
+    """``_observe`` plus the OTHER players' concealed hands.
 
     This is HIDDEN INFORMATION and must never reach a policy that will be evaluated
     or deployed against real opponents. It exists for centralised-critic training,
@@ -392,7 +385,7 @@ def _observe_privileged_dict(state: State) -> Dict[str, Array]:
       hand, [0, 4]. Melded tiles are excluded, exactly as for ``hand``.
     - others_is_red: (3, 34) bool, whether that player holds the RED five of the type.
     """
-    obs = _observe_dict(state)
+    obs = _observe(state)
     # Rows 1..3 of the observer-rooted rotation: right, across, left.
     others = (jnp.arange(1, 4) + state.current_player) % 4
     obs["others_hand"] = state.players.hand[others].astype(jnp.int8)
@@ -402,9 +395,3 @@ def _observe_privileged_dict(state: State) -> Dict[str, Array]:
         .set(state.players.hand_with_red[others][:, Tile.NUM_TILE_TYPE : NUM_TILE_TYPES_WITH_RED] > 0)
     )
     return obs
-
-def _observe_privileged_2D(state: State) -> None:
-    """
-    TBD
-    """
-    pass

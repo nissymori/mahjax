@@ -5,7 +5,7 @@ from mahjax.common.action import Action
 from mahjax.common.meld import Meld
 from mahjax.common.shanten import Shanten
 from mahjax.common.tile import River, Tile
-from mahjax.mahjong_4p.observation import _observe_dict
+from mahjax.mahjong_4p.observation import _observe
 from mahjax.mahjong_4p.state import default_state
 
 HAND_END = 7
@@ -54,7 +54,7 @@ def _make_state():
     legal_action_mask = legal_action_mask.at[0, Action.TSUMO].set(True)
     legal_action_mask = legal_action_mask.at[0, Action.RIICHI].set(True)
     # Seat 1 is observed below while a draw is on the table, so it needs a legal
-    # discard for the tile it holds. ``_observe_dict`` reports ``last_draw`` only to a
+    # discard for the tile it holds. ``_observe`` reports ``last_draw`` only to a
     # player who can still act on it -- otherwise the field, which is round-level,
     # would hand a chankan responder the kan declarer's private draw. A seat holding a
     # draw with no legal action at all is not a reachable state.
@@ -98,13 +98,13 @@ def _one_hot(tile: int) -> np.ndarray:
     return out
 
 
-def test_observe_dict_returns_relative_view() -> None:
+def test_observe_returns_relative_view() -> None:
     state = _make_state().replace(
         current_player=jnp.int8(1),
         legal_action_mask=_make_state().players.legal_action_mask[1],
     )
 
-    obs = _observe_dict(state)
+    obs = _observe(state)
 
     # ``hand`` is now a 34-wide COUNT vector, not a padded id list: seat 1 holds one
     # tile of type 9. Still a literal rather than a read of state, so observing the
