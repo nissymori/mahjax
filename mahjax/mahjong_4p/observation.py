@@ -195,10 +195,12 @@ def _observe_dict(state: State) -> Dict[str, Array]:
     _dcw = Hand.discard_waits(hand_c_p_34)
 
     # Discard actions are 0..36; 37..70 are self-kan, so the slice stops at 37.
-    # ``~state.terminated`` is load-bearing: ``step`` replaces the mask with all-True on
-    # termination, which would otherwise report every terminal observation as a discard
-    # node while ``discard_shanten`` describes a hand nobody will play.
-    is_discard_node = ~state.terminated & (
+    # ``step`` replaces the mask with all-True on termination, which would otherwise report
+    # every terminal observation as a discard node while ``discard_shanten`` describes a
+    # hand nobody will play. The mask tells it, not ``state.terminated``: ``auto_reset``
+    # leaves that flag True on the first state of the next game, a live discard node.
+    game_over = state.legal_action_mask.all()
+    is_discard_node = ~game_over & (
         state.legal_action_mask[:NUM_TILE_TYPES_WITH_RED].any()
         | state.legal_action_mask[Action.TSUMOGIRI]
     )
@@ -215,9 +217,9 @@ def _observe_dict(state: State) -> Dict[str, Array]:
     # keeps their draw while ``current_player`` switches to the responder. Gate on "can
     # the observer act on it", not on ``kan_declared`` (also set when the declarer
     # legitimately keeps their rinshan).
-    # ``~state.terminated`` guards BOTH terms: ``step`` sets the mask all-True on
-    # termination, so an unguarded TSUMO bit would re-expose the tile this mask hides.
-    observer_holds_draw = ~state.terminated & (
+    # ``~game_over`` guards BOTH terms: the all-True mask of a finished game would re-expose
+    # the tile this mask hides through the TSUMO bit.
+    observer_holds_draw = ~game_over & (
         is_discard_node | state.legal_action_mask[Action.TSUMO]
     )
     last_draw = jnp.where(
