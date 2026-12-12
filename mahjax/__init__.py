@@ -16,7 +16,7 @@ from mahjax.mahjong_4p.config import NO_RED, RED
 from mahjax.mahjong_4p.state import State, default_state
 from mahjax.washizu_4p import players as _players_washizu  # noqa: F401
 
-__version__ = "0.3.4"
+__version__ = "0.3.5"
 
 __all__ = [
     # types
