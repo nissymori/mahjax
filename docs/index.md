@@ -19,7 +19,7 @@
 - 🚀 **Vectorized Environment:** Extremely fast (approx. **6M steps/sec** on 8x A100 GPUs; see [Speed](#speed)).
 - 🎨 **Rich Visualization:** a browser UI that also plays states back in notebooks, with bilingual tiles **for those unfamiliar with Kanji**.
 - 🎮 **Playable Interface:** A web-based UI allows you to play directly against the agents you train.
-- 📚 **RL Examples:** Simple examples for Behavior Cloning + PPO in the [`examples/`](https://github.com/nissymori/mahjax/tree/main/examples).
+- 📚 **RL Examples:** PPO from scratch for full games, with a trained agent to play against, in [`examples/`](https://github.com/nissymori/mahjax/tree/main/examples).
 
 For more details, please refer to the [Documentation](https://nissymori.github.io/mahjax/).
 
@@ -99,7 +99,7 @@ x = jax.vmap(features)(obs)  # (batch_size, 34, 8)
 ```
 
 In a training loop, keep `obs` in the rollout and call `features` just before the network: one observation takes about 2 KB, 800 float32 planes more than 100 KB.
-For a Transformer, [`examples/networks/red_feature.py`](https://github.com/nissymori/mahjax/blob/main/examples/networks/red_feature.py) turns the same dict into tokens.
+The PPO example makes 889 such channels in [`examples/ppo/feature.py`](https://github.com/nissymori/mahjax/blob/main/examples/ppo/feature.py).
 
 ## User interface
 MahJax includes a web-based UI (FastAPI + JS) that allows you to play against built-in or custom agents directly in your browser.
@@ -167,7 +167,7 @@ env = mahjax.make(
 ```
 
 > [!NOTE]
-> The observation features are not yet finalized (though the current version suffices for RL with BC; see [examples/](https://github.com/nissymori/mahjax/tree/main/examples)).
+> The observation features are not yet finalized (though the current version suffices for RL; see [examples/](https://github.com/nissymori/mahjax/tree/main/examples)).
 
 ## Speed
 

@@ -101,6 +101,27 @@ def _random(state: Any, key: Any) -> Any:
     return jnp.asarray(_RANDOM(state, key), dtype=jnp.int32)
 
 
+@lru_cache(maxsize=None)
+def _ppo_policy() -> ActFn:
+    """The agent of examples/ppo, loaded at the first game against it: it needs
+    Flax and downloads its weights once. A failed load is not cached, so the
+    next game tries again."""
+    import mahjax
+
+    model = mahjax.make_baseline_model("red_4p_ppo_v0")
+    env = mahjax.make("red_4p")
+
+    def greedy(state: Any, key: Any) -> Any:
+        logits, _ = model(env.observe(state))
+        return jnp.argmax(jnp.where(state.legal_action_mask, logits, -jnp.inf)).astype(jnp.int32)
+
+    return _jit_once(greedy)
+
+
+def _ppo(state: Any, key: Any) -> Any:
+    return jnp.asarray(_ppo_policy()(state, key), dtype=jnp.int32)
+
+
 @dataclass
 class AgentRegistry:
     """Ordered registry; the first agent supporting an env is its default."""
@@ -125,6 +146,16 @@ class AgentRegistry:
             env_ids=ENV_IDS,
             act=_random,
             description="Uniformly random legal action.",
+        )
+        # The default of red_4p when Flax is installed. Without Flax it comes last, and a game against it
+        # answers that it needs Flax.
+        self.add_agent(
+            agent_id="ppo",
+            name="PPO",
+            env_ids=("red_4p",),
+            act=_ppo,
+            description="Trained by self-play (examples/ppo). Needs Flax; the first game downloads its weights.",
+            first=importlib.util.find_spec("flax") is not None,
         )
 
     def add_agent(

@@ -1,0 +1,5 @@
+mahjax==0.3.5
+flax==0.10.7
+optax==0.2.8
+omegaconf
+pydantic
