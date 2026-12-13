@@ -29,6 +29,10 @@ players *did*, not what they were *asked*. Two things are missing:
 So :func:`decode_events` replays the log against a fresh env and reads the
 question from ``legal_action_mask`` at every decision point: if the log's next
 event is not this seat taking this claim, the seat passed.
+
+On the transparent table a ``dahai``, ``pon`` or ``chi`` also carries
+``opaque``: whether the opaque copy left the hand. The tiles do not say it, and
+each kind has its own action.
 """
 
 from __future__ import annotations
@@ -222,7 +226,10 @@ def _dahai_event(rules: Rules, pre_state: Any, action: int, actor: int) -> Event
     tile = int(pre_state.round_state.last_draw) if tsumogiri else rules.discard_tile(action)
     if tile < 0:
         raise MjaiError("TSUMOGIRI with no drawn tile")
-    return {"type": "dahai", "actor": actor, "pai": tile_to_mjai(tile), "tsumogiri": tsumogiri}
+    event: Event = {"type": "dahai", "actor": actor, "pai": tile_to_mjai(tile), "tsumogiri": tsumogiri}
+    if rules.is_transparent:
+        event["opaque"] = (not rules.drawn_is_glass(pre_state)) if tsumogiri else rules.is_opaque_discard(action)
+    return event
 
 
 def _call_event(rules: Rules, pre_state: Any, action: int, actor: int) -> Event:
@@ -238,13 +245,16 @@ def _call_event(rules: Rules, pre_state: Any, action: int, actor: int) -> Event:
     else:
         tiles = rules.open_kan_tiles(target)
         kind, called, consumed = "daiminkan", tiles[3], tiles[:3]
-    return {
+    event: Event = {
         "type": kind,
         "actor": actor,
         "target": from_seat,
         "pai": tile_to_mjai(called),
         "consumed": [tile_to_mjai(t) for t in consumed],
     }
+    if rules.is_transparent and kind != "daiminkan":  # a kan takes every copy of its type
+        event["opaque"] = rules.is_opaque_call(action)
+    return event
 
 
 def _self_kan_event(rules: Rules, pre_state: Any, action: int, actor: int) -> Event:
@@ -554,22 +564,28 @@ def _dahai_action(rules: Rules, state: Any, event: Event) -> int:
     tile = mjai_to_tile(event["pai"])
     if bool(event.get("tsumogiri")):
         return rules.TSUMOGIRI
+    action = tile
+    if rules.OPAQUE_BASE is not None and bool(event.get("opaque")):
+        action = rules.OPAQUE_BASE + tile  # the transparent table: the discard of the opaque copy
     # A one-of-a-kind drawn tile has no discard action of its own: the env only
-    # offers TSUMOGIRI for it.
+    # offers TSUMOGIRI for it (when the drawn copy is of the kind the log names).
     legal = np.asarray(state.legal_action_mask, dtype=bool)
-    if not legal[tile] and int(state.round_state.last_draw) == tile:
+    drawn = int(state.round_state.last_draw) == tile and rules.drawn_is_glass(state) == (action == tile)
+    if not legal[action] and drawn:
         return rules.TSUMOGIRI
-    return tile
+    return action
 
 
 def _call_action(rules: Rules, state: Any, event: Event, candidates: Sequence[int], tiles_of) -> int:
-    """Pick the call variant whose tiles match the log (red fives differ)."""
+    """Pick the call variant whose tiles match the log (red fives differ), of the kind the log
+    names on the transparent table (``opaque``)."""
     target = int(state.round_state.target)
     legal = np.asarray(state.legal_action_mask, dtype=bool)
     wanted = sorted([mjai_to_tile(event["pai"])] + [mjai_to_tile(t) for t in event["consumed"]])
+    opaque = bool(event.get("opaque"))
     fallback = None
     for action in candidates:
-        if not legal[action]:
+        if not legal[action] or rules.is_opaque_call(action) != opaque:
             continue
         if sorted(tiles_of(action, target)) == wanted:
             return action
