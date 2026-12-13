@@ -1,10 +1,10 @@
-"""The Washizu table (鷲巣麻雀): the 4-player table of Tenhou, with glass tiles and no dead wall.
+"""The transparent table: the 4-player table of Tenhou, with glass tiles and no dead wall.
 
 Everything but the flags and the action size is the 4-player table's. The wall is ``deck`` as
 there: the hands are dealt from its end, the draws go down from ``FIRST_DRAW_IDX``, the n-th
 replacement tile after a kan is ``deck[RINSHAN_IX + n]``, the k-th dora indicator is
 ``deck[FIRST_DORA_INDICATOR_IX - 2 * k]`` and its ura the tile below it. The wall is a uniform
-shuffle, so these fixed places draw the tiles of Washizu's hole at random as well: the indicators
+shuffle, so these fixed places draw the tiles of the hole at random as well: the indicators
 and the replacement tiles that the players take from the hole when they need them.
 
 What is not the 4-player table's:

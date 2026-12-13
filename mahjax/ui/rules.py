@@ -25,7 +25,7 @@ no chi ever offered.
 Tile ids are red-aware everywhere (0-33 types, 34/35/36 red fives); under
 the ``no_red_*`` presets only 0-33 ever appear.
 
-``washizu`` (鷲巣麻雀, ``mahjax.washizu_4p``) is the 4-player table with no red
+``transparent_4p`` (``mahjax.transparent_4p``) is the 4-player table with no red
 fives, glass tiles and more actions: of the four copies of a type three are
 glass, seen by everyone wherever they are, and one is opaque. Its discard
 actions are the glass copy of a type (the tile id) and the opaque copy
@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 
 import numpy as np
 
-ENV_IDS = ("red_4p", "no_red_4p", "red_3p", "no_red_3p", "washizu")
+ENV_IDS = ("red_4p", "no_red_4p", "red_3p", "no_red_3p", "transparent_4p")
 NUM_TILE_TYPES = 34
 NORTH = 30  # the tile a kita sets aside
 RED_FIVE_TYPES = (4, 13, 22)  # 5m, 5p, 5s
@@ -97,20 +97,20 @@ class Rules:
         from mahjax.common.meld import Meld
         from mahjax.common.tile import BIT_GRAY, BIT_RIICHI, BIT_TSUMOGIRI, TILE_MASK
         from mahjax.mahjong_3p.action import Action as ThreePlayerAction
-        from mahjax.washizu_4p.action import Action as WashizuAction
+        from mahjax.transparent_4p.action import Action as TransparentAction
 
-        # The 3-player ids are the 4-player ones plus KITA; the Washizu ids the
+        # The 3-player ids are the 4-player ones plus KITA; the ids of the transparent table the
         # 4-player ones plus the opaque kinds.
         Action: Any = ThreePlayerAction if env_id.endswith("_3p") else FourPlayerAction
-        if env_id == "washizu":
-            Action = WashizuAction
+        if env_id == "transparent_4p":
+            Action = TransparentAction
 
         self.env_id = env_id
         self.has_red = env_id.startswith("red_")
-        #: Glass tiles (the Washizu table).
-        self.is_washizu = env_id == "washizu"
-        #: The discard of a type's opaque copy is this id plus the tile id (Washizu only).
-        self.OPAQUE_BASE: Optional[int] = int(Action.DISCARD_OPAQUE) if self.is_washizu else None
+        #: Glass tiles (the transparent table).
+        self.is_transparent = env_id == "transparent_4p"
+        #: The discard of a type's opaque copy is this id plus the tile id (the transparent table only).
+        self.OPAQUE_BASE: Optional[int] = int(Action.DISCARD_OPAQUE) if self.is_transparent else None
         #: Seats at the table. A wind lasts one round per seat.
         self.num_players: int = 3 if env_id.endswith("_3p") else 4
         #: The kita action, on the table that has one.
@@ -146,9 +146,9 @@ class Rules:
             (int(Action.CHI_R_RED), 2, True),
         ]
         self.pon_actions = [self.PON, self.PON_RED]
-        #: The pon and chi of the Washizu table that take the opaque copy from the hand.
+        #: The pon and chi of the transparent table that take the opaque copy from the hand.
         self.opaque_calls: List[int] = []
-        if self.is_washizu:
+        if self.is_transparent:
             self.chi_actions += [
                 (int(Action.CHI_L_OPAQUE), 0, False),
                 (int(Action.CHI_M_OPAQUE), 1, False),
@@ -173,7 +173,7 @@ class Rules:
     # --------------------------------------------------------------- actions
 
     def is_discard(self, action: int) -> bool:
-        """A discard from the hand: a tile id, or on the Washizu table the opaque copy's id too."""
+        """A discard from the hand: a tile id, or on the transparent table the opaque copy's id too."""
         return self.is_opaque_discard(action) or 0 <= int(action) < self.n_tiles
 
     def is_opaque_discard(self, action: int) -> bool:
@@ -303,7 +303,7 @@ class Rules:
                     tiles[0] = target
                 called = 3
             meld: Dict[str, Any] = {"kind": kind, "tiles": tiles, "called": called, "from": from_seat}
-            if self.is_washizu:
+            if self.is_transparent:
                 meld["opaque"] = self._meld_opaque(state, seat, i, kind, target_type, from_seat)
             out.append(meld)
         return out
@@ -311,7 +311,7 @@ class Rules:
     def _meld_opaque(
         self, state: Any, seat: int, slot: int, kind: str, target_type: int, from_seat: Optional[int]
     ) -> List[bool]:
-        """Which tiles of a meld (in the order of ``melds``' ``tiles``) are the opaque copy (Washizu).
+        """Which tiles of a meld (in the order of ``melds``' ``tiles``) are the opaque copy (the transparent table).
 
         ``meld_opaque`` has a bit per type of the meld: a chi's tiles are its run in order, so bit
         j is ``tiles[j]``. A pon or a kan has one type: the opaque copy is the called tile if the
@@ -334,7 +334,7 @@ class Rules:
 
     def _called_was_opaque(self, state: Any, discarder: int, tile_type_: int) -> bool:
         """Whether the discard of ``tile_type_`` that a pon or an open kan took from ``discarder``'s
-        river was the opaque copy (Washizu). A type is ponned or kanned at most once a round."""
+        river was the opaque copy (the transparent table). A type is ponned or kanned at most once a round."""
         from mahjax.common.tile import MT_MASK, MT_SHIFT
 
         tile, _, gray, _ = self._river_bits
@@ -347,12 +347,12 @@ class Rules:
                 return bool(flag)
         return False
 
-    # ------------------------------------------------------------ glass (Washizu)
+    # ------------------------------------------------------------ glass (the transparent table)
 
     def hand_kinds(self, state: Any, seat: int) -> Tuple[List[int], List[bool]]:
         """The concealed hand as tile ids and, beside each, whether it is glass: the glass copies
-        of a type first, then its opaque one (Washizu; every tile is glass elsewhere)."""
-        if not self.is_washizu:
+        of a type first, then its opaque one (the transparent table; every tile is glass elsewhere)."""
+        if not self.is_transparent:
             hand = self.hand_tiles(state, seat)
             return hand, [True] * len(hand)
         counts = self.hand(state, seat)
@@ -367,11 +367,11 @@ class Rules:
         return tiles, glass
 
     def drawn_is_glass(self, state: Any) -> bool:
-        """Whether ``last_draw`` is a glass copy (Washizu; always on the other tables)."""
-        return not (self.is_washizu and bool(state.round_state.last_draw_opaque))
+        """Whether ``last_draw`` is a glass copy (the transparent table; always on the other tables)."""
+        return not (self.is_transparent and bool(state.round_state.last_draw_opaque))
 
     def call_glass(self, state: Any, seat: int, action: int, tiles: List[int]) -> List[bool]:
-        """Washizu: beside each tile of a call option (``tiles`` as ``pon_tiles``, ``chi_tiles``,
+        """The transparent table: beside each tile of a call option (``tiles`` as ``pon_tiles``, ``chi_tiles``,
         ``open_kan_tiles`` or ``closed_kan_tiles`` give them), whether it is glass: the called tile
         is of the kind its discard was; the copies from the hand are those the action takes, glass
         first, or the opaque copy first for an opaque kind (``mahjax.common.glass``). A self-kan takes
@@ -404,7 +404,7 @@ class Rules:
 
     def dora_glass(self, state: Any) -> List[Optional[bool]]:
         """Beside each dora indicator slot: whether the revealed indicator is glass (None: face
-        down). Washizu; ``True`` for every revealed one elsewhere."""
+        down), on the transparent table; ``True`` for every revealed one elsewhere."""
         return self._indicator_glass(state, np.asarray(state.round_state.dora_indicators), 0)
 
     def ura_dora_glass(self, state: Any) -> List[Optional[bool]]:
@@ -414,7 +414,7 @@ class Rules:
         from mahjax.mahjong_4p.constants import FIRST_DORA_INDICATOR_IX
 
         out: List[Optional[bool]] = []
-        opaque = np.asarray(state.round_state.deck_opaque) if self.is_washizu else None
+        opaque = np.asarray(state.round_state.deck_opaque) if self.is_transparent else None
         for k, indicator in enumerate(indicators.tolist()):
             if int(indicator) < 0:
                 out.append(None)
@@ -425,7 +425,7 @@ class Rules:
         return out
 
     def river_tiles(self, state: Any) -> int:
-        """The tiles in the rivers, called ones left out: on the Washizu table the round ends in an
+        """The tiles in the rivers, called ones left out: on the transparent table the round ends in an
         exhaustive draw at 70."""
         _, _, gray, _ = self._river_bits
         total = 0
@@ -445,7 +445,7 @@ class Rules:
         n = int(state.players.discard_counts[seat])
         tile, riichi, gray, tsumogiri = self._river_bits
         opaque = (
-            np.asarray(state.players.river_opaque[seat])[:n].tolist() if self.is_washizu else [False] * n
+            np.asarray(state.players.river_opaque[seat])[:n].tolist() if self.is_transparent else [False] * n
         )
         return [
             {

@@ -148,6 +148,7 @@ Currently, MahJax supports the following rules:
 | Red Mahjong | `red_4p` | ✅ | [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p) | ~1M |
 | No-Red Mahjong (3-player) | `no_red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) with `NO_RED` | - |
 | Red Mahjong (3-player) | `red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) | - |
+| Transparent Mahjong | `transparent_4p` | ✅ | [transparent_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/transparent_4p) | - |
 | Selective Rules | - | 🚧 | - | - |
 
 `red_4p` implements standard 4-player riichi mahjong with red fives.
@@ -160,9 +161,11 @@ It runs on the same engine and has the same observation and action space as `red
 `red_3p` is 3-player riichi mahjong (三人麻雀) with red fives, following Tenhou's 3-player rules: no 2m–8m, no chi, and norths set aside as dora (北抜き).
 `no_red_3p` is `red_3p` with the `NO_RED` preset. See [3-Player Mahjong](https://nissymori.github.io/mahjax/mahjong_3p/) for the details.
 
+`transparent_4p` is `red_4p` without red fives, with transparent tiles that all players see, also in the hands of the others, and with no dead wall. It is inspired by Washizu mahjong (鷲巣麻雀) of the manga *Akagi*. See [Transparent Mahjong](https://nissymori.github.io/mahjax/transparent_mahjong/) for the details.
+
 You can configure the environment with:
 
-- `id`: the rule set: `red_4p`, `no_red_4p`, `red_3p` or `no_red_3p`
+- `id`: the rule set: `red_4p`, `no_red_4p`, `red_3p`, `no_red_3p` or `transparent_4p`
 - `round_mode`: `single` for a single round, `east` for tonpuusen (East-only), or `half` for hanchan (East-South)
 - `order_points`: final placement bonuses (uma), in hundreds of points like `score`. Defaults to no uma; pass `[300, 100, -100, -300]` for 10-30 uma
 

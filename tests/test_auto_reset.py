@@ -17,7 +17,7 @@ def _end_the_game(state, action, key):
     return state.replace(terminated=jnp.bool_(True))
 
 
-@pytest.mark.parametrize("env_name", ["red_4p", "red_3p", "washizu"])
+@pytest.mark.parametrize("env_name", ["red_4p", "red_3p", "transparent_4p"])
 def test_the_first_observation_after_auto_reset_is_that_of_a_new_game(env_name):
     env = mahjax.make(env_name)
     observe = jax.jit(env.observe)

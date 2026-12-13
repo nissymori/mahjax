@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The Washizu game's step: the shared rules of ``mahjax.common.logic`` with the opaque kinds.
+"""The step of the transparent table: the shared rules of ``mahjax.common.logic`` with the opaque kinds.
 
 An opaque kind (``action.Action``: DISCARD_OPAQUE + t, PON_OPAQUE, CHI_*_OPAQUE) plays as its
 4-player action with ``opaque_first``, which ``mahjax.common.glass`` reads when the copy leaves the
@@ -40,7 +40,7 @@ from .action import Action
 
 
 def to_shared_action(action: Array) -> Tuple[Array, Array]:
-    """(the 4-player action, ``opaque_first``) of a Washizu action."""
+    """(the 4-player action, ``opaque_first``) of an action of the transparent table."""
     a = jnp.asarray(action, dtype=jnp.int32)
     is_discard = (Action.DISCARD_OPAQUE <= a) & (a < Action.DISCARD_OPAQUE + NUM_TILE_TYPES)
     is_pon = a == Action.PON_OPAQUE

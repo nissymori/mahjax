@@ -1,4 +1,4 @@
-"""The rule-based player of the Washizu table: the 4-player one (``mahjax.mahjong_4p.players``), which
+"""The rule-based player of the transparent table: the 4-player one (``mahjax.mahjong_4p.players``), which
 does not see the glass, on the mask with the kinds folded together. A discard it picks is the glass
 copy where that is legal and the opaque one otherwise; its calls take glass copies first."""
 

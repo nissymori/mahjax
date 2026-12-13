@@ -85,7 +85,7 @@ const TEXT = {
     modes: { half: "半荘", east: "東風", single: "一局" },
     redRule: (red) => (red ? "赤あり" : "赤なし"),
     threePlayer: "三人麻雀",
-    washizu: "鷲巣麻雀",
+    transparent: "透明牌麻雀",
     riverTiles: (n) => `河 ${n}/70`,
     unfinished: "中断",
     starting: "準備中…",
@@ -141,7 +141,7 @@ const TEXT = {
     modes: { half: "Half game", east: "East only", single: "One round" },
     redRule: (red) => (red ? "Red fives" : "No red fives"),
     threePlayer: "3-player",
-    washizu: "Washizu mahjong",
+    transparent: "Transparent mahjong",
     riverTiles: (n) => `River ${n}/70`,
     unfinished: "unfinished",
     starting: "Starting…",
@@ -198,7 +198,7 @@ const TEXT = {
     modes: { half: "반장전", east: "동풍전", single: "단판전" },
     redRule: (red) => (red ? "적도라 있음" : "적도라 없음"),
     threePlayer: "3인 마작",
-    washizu: "와시즈 마작",
+    transparent: "투명패 마작",
     riverTiles: (n) => `강 ${n}/70`,
     unfinished: "중단",
     starting: "준비 중…",
@@ -255,7 +255,7 @@ const TEXT = {
     modes: { half: "半庄战", east: "东风战", single: "单局战" },
     redRule: (red) => (red ? "有赤牌" : "无赤牌"),
     threePlayer: "三人麻将",
-    washizu: "鹫巢麻将",
+    transparent: "透明牌麻将",
     riverTiles: (n) => `河 ${n}/70`,
     unfinished: "中断",
     starting: "准备中…",
@@ -373,7 +373,7 @@ function embeddedFrames(from, to) {
   });
 }
 
-/** A revealed seat as the others see it: no hand. On the Washizu table the glass tiles stay in
+/** A revealed seat as the others see it: no hand. On the transparent table the glass tiles stay in
  *  view, as the server sends a hidden hand there (``glassTiles``, ``drawnShown``, ``drawnHidden``). */
 function hideHand(seat) {
   if (!seat.hand || !seat.handGlass) return { ...seat, hand: null, drawn: null };
@@ -392,7 +392,7 @@ function hideHand(seat) {
   };
 }
 
-/** The class of a tile on the Washizu table: "glass" for a glass copy. ``glass`` is
+/** The class of a tile on the transparent table: "glass" for a glass copy. ``glass`` is
  *  true / false there and null / undefined on the other tables, which have no glass. */
 function glassClass(glass, cls) {
   const parts = [cls, glass === true ? "glass" : null].filter(Boolean);
@@ -539,7 +539,7 @@ function riverEl(v, seat, abs) {
       classes.push("last");
     }
     const cell = div(classes.join(" "));
-    // Washizu: ``opaque`` is set on every river tile, and the glass ones look like glass.
+    // The transparent table: ``opaque`` is set on every river tile, and the glass ones look like glass.
     const cls = glassClass(d.opaque === undefined ? null : !d.opaque);
     cell.append(d.riichi ? sideways(d.tile, cls) : tileImg(d.tile, cls));
     box.append(cell);
@@ -554,7 +554,7 @@ function riverEl(v, seat, abs) {
  *  puts its fourth tile on top of the one already lying sideways, so three slots
  *  hold four tiles. */
 function meldTiles(meld, ownerSeat, seats) {
-  // Washizu: ``meld.opaque`` says which tiles are the opaque copy; the others are glass.
+  // The transparent table: ``meld.opaque`` says which tiles are the opaque copy; the others are glass.
   const glassAt = (i) => (meld.opaque ? !meld.opaque[i] : null);
   const tiles = meld.tiles.map((t, i) => ({
     tile: t, turned: false, hidden: false, stacked: false, glass: glassAt(i),
@@ -638,7 +638,7 @@ function handEl(v, seat, abs, isSelf, metrics) {
   const discardable = new Set(v.prompt ? v.prompt.discardable : []);
   const tsumogiri = v.prompt ? v.prompt.tsumogiri : null;
 
-  // Each concealed tile with its kind: on the Washizu table ``handGlass`` says which are glass,
+  // Each concealed tile with its kind: on the transparent table ``handGlass`` says which are glass,
   // and the drawn tile is the copy of the kind ``drawnGlass`` names. Elsewhere glass is null.
   const glassOf = (i) => (seat.handGlass ? seat.handGlass[i] : null);
   const concealed = seat.hand ? seat.hand.map((tile, i) => ({ tile, glass: glassOf(i) })) : null;
@@ -651,7 +651,7 @@ function handEl(v, seat, abs, isSelf, metrics) {
     });
     if (at >= 0) drawn = concealed.splice(at, 1)[0];
   }
-  // Washizu: the discard of a tile's opaque copy is its own action, ``opaqueBase`` + the tile.
+  // The transparent table: the discard of a tile's opaque copy is its own action, ``opaqueBase`` + the tile.
   const discardAction = (piece) =>
     piece.glass === false && v.opaqueBase !== null && v.opaqueBase !== undefined
       ? v.opaqueBase + piece.tile
@@ -679,7 +679,7 @@ function handEl(v, seat, abs, isSelf, metrics) {
       row.append(attach(tileImg(drawn.tile, glassClass(drawn.glass, "drawn")), play));
     }
   } else if (seat.glassTiles) {
-    // Washizu: the glass tiles of a hidden hand are in view; only the opaque ones are backs.
+    // The transparent table: the glass tiles of a hidden hand are in view; only the opaque ones are backs.
     const hasDrawn = (seat.drawnShown !== null && seat.drawnShown !== undefined) || seat.drawnHidden === true;
     for (const tile of seat.glassTiles) row.append(tileImg(tile, "glass"));
     const backs = seat.handCount - seat.glassTiles.length - (hasDrawn ? 1 : 0);
@@ -754,12 +754,12 @@ function renderCenter(v, vp) {
   info.append(div("round", roundLabel(v.round, v.seats.length)));
   info.append(div("sticks", say("sticks", v.round.honba, v.round.kyotaku)));
   info.append(div("sticks", say("remaining", v.round.remaining)));
-  // Washizu: the round ends when the rivers hold 70 tiles.
+  // The transparent table: the round ends when the rivers hold 70 tiles.
   if (v.round.riverTiles !== undefined) info.append(div("sticks", say("riverTiles", v.round.riverTiles)));
 
   const dora = div("dora");
   v.round.dora.forEach((marker, k) => {
-    // Washizu: each indicator, drawn from the hole, is glass or opaque.
+    // The transparent table: each indicator, drawn from the hole, is glass or opaque.
     const glass = v.round.doraGlass && marker !== null ? v.round.doraGlass[k] : null;
     dora.append(tileImg(marker, glassClass(glass)));
   });
@@ -849,7 +849,7 @@ function choiceButton(kind, list) {
       const choice = div("choice");
       choice.setAttribute("role", "button");
       choice.tabIndex = 0;
-      // Washizu: the plain and the opaque kind of a call show the same tiles; ``tilesGlass`` draws
+      // The transparent table: the plain and the opaque kind of a call show the same tiles; ``tilesGlass`` draws
       // the glass ones as glass, and the opaque kind carries its label too.
       (option.tiles || []).forEach((tile, i) => {
         choice.append(tileImg(tile, glassClass(option.tilesGlass ? option.tilesGlass[i] : null)));
@@ -1104,7 +1104,7 @@ function winnerBlock(v, w) {
   const from = w.from === null ? null : seatLabel(w.from);
   box.append(div(null, say("winLine", seatLabel(w.seat), from, w.points)));
 
-  // Washizu: the glass flags of the hand, the winning tile and the indicators (null elsewhere).
+  // The transparent table: the glass flags of the hand, the winning tile and the indicators (null elsewhere).
   const flag = (list, i) => (list ? list[i] : null);
   const tiles = div("tiles");
   w.hand.forEach((tile, i) => tiles.append(tileImg(tile, glassClass(flag(w.handGlass, i)))));
@@ -1465,7 +1465,7 @@ fitSeatChoices();
 /** The rules as the menu names them: "赤あり", or "三人麻雀 赤あり". */
 function ruleName(env) {
   const id = env || "";
-  if (id === "washizu") return say("washizu");
+  if (id === "transparent_4p") return say("transparent");
   const rule = say("redRule", id.startsWith("red_"));
   return id.endsWith("_3p") ? `${say("threePlayer")} ${rule}` : rule;
 }
