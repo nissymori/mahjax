@@ -27,7 +27,7 @@
 
 ## Overview
 
-- 🚀 **Vectorized Environment:** Extremely fast (approx. **1M+ steps/sec** on 8x A100 GPUs).
+- 🚀 **Vectorized Environment:** Extremely fast (approx. **6M steps/sec** on 8x A100 GPUs; see [Speed](#speed)).
 - 🎨 **Rich Visualization:** a browser UI that also plays states back in notebooks, with bilingual tiles **for those unfamiliar with Kanji**.
 - 🎮 **Playable Interface:** A web-based UI allows you to play directly against the agents you train.
 - 📚 **RL Examples:** Simple examples for Behavior Cloning + PPO in the [`examples/`](https://github.com/nissymori/mahjax/tree/main/examples).
@@ -142,14 +142,14 @@ Run `uvicorn my_ui_app:app --port 8000`.
 
 Currently, MahJax supports the following rules:
 
-| Rule | id | Status | Code | Speed (steps/sec) |
-|------|------|--------|------|--------|
-| No-Red Mahjong | `no_red_4p` | ✅ | [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p) with `NO_RED` | ≈ `red_4p` |
-| Red Mahjong | `red_4p` | ✅ | [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p) | ~1M |
-| No-Red Mahjong (3-player) | `no_red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) with `NO_RED` | - |
-| Red Mahjong (3-player) | `red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) | - |
-| Transparent Mahjong | `transparent_4p` | ✅ | [transparent_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/transparent_4p) | - |
-| Selective Rules | - | 🚧 | - | - |
+| Rule | id | Status | Code |
+|------|------|--------|------|
+| No-Red Mahjong | `no_red_4p` | ✅ | [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p) with `NO_RED` |
+| Red Mahjong | `red_4p` | ✅ | [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p) |
+| No-Red Mahjong (3-player) | `no_red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) with `NO_RED` |
+| Red Mahjong (3-player) | `red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) |
+| Transparent Mahjong | `transparent_4p` | ✅ | [transparent_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/transparent_4p) |
+| Selective Rules | - | 🚧 | - |
 
 `red_4p` implements standard 4-player riichi mahjong with red fives.
 Its rules are designed to follow [Tenhou](https://tenhou.net/), one of the most widely used online mahjong platforms in Japan, and we validate the implementation against downloaded Tenhou game logs.
@@ -179,6 +179,28 @@ env = mahjax.make(
 
 > [!NOTE]
 > The observation features are not yet finalized (though the current version suffices for RL with BC; see [examples/](https://github.com/nissymori/mahjax/tree/main/examples)).
+
+## Speed
+
+Steps per second of `env.step` with uniformly random legal actions, in half games (the default).
+Each GPU steps 8,192 envs under `jax.vmap`, `jax.pmap` runs the GPUs in parallel, and a game that ends starts again.
+The columns "+ observe" also call `env.observe` after every step.
+Measured with MahJax 0.3.5 and JAX 0.4.28 on NVIDIA A100-SXM4-40GB GPUs.
+
+| id | 1x A100 | 1x A100, + observe | 8x A100 | 8x A100, + observe |
+|------|------:|------:|------:|------:|
+| `no_red_4p` | 0.79M | 0.72M | 6.3M | 5.7M |
+| `red_4p` | 0.78M | 0.71M | 6.2M | 5.7M |
+| `no_red_3p` | 0.76M | 0.69M | 6.1M | 5.5M |
+| `red_3p` | 0.75M | 0.68M | 6.0M | 5.4M |
+| `transparent_4p` | 0.74M | 0.66M | 5.9M | 5.2M |
+
+With fewer envs, a GPU makes fewer steps per second: with 1,024 envs on each GPU, `red_4p` makes 0.30M steps/sec on one A100 and 2.4M on eight.
+To measure on your hardware, run this from a clone of the repository (it uses all local GPUs; `--devices 1` uses one):
+
+```bash
+python -I benchmarks/throughput.py --env red_4p --envs-per-device 8192 --observe
+```
 
 
 ## See also
