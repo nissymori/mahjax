@@ -26,10 +26,13 @@ import shutil
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Literal, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional, Tuple
 
 import jax
 import jax.numpy as jnp
+
+if TYPE_CHECKING:  # mahjax/__init__.py imports this module before mahjax.core
+    from mahjax.core import EnvId
 
 BaselineModelId = Literal["red_4p_ppo_v0"]
 
@@ -41,7 +44,7 @@ _REPOSITORY = (
 
 @dataclass(frozen=True)
 class _Weights:
-    env_id: str
+    env_id: EnvId
     url: str
     sha256: str
 

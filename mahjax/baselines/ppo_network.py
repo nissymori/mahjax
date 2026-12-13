@@ -13,12 +13,14 @@
 # limitations under the License.
 
 """The network of ``red_4p_ppo_v0``: a copy of ``examples/ppo/network.py``, with the dtype of the activations as an
-argument of ``ActorCritic`` (the training ran them in bfloat16; ``make_baseline_model`` runs them in float32)."""
+argument of ``ActorCritic`` (the training ran them in bfloat16; ``make_baseline_model`` runs them in float32), and
+``DTypeLike`` as the type of the dtypes (for mypy)."""
 
 from functools import partial
 
 import flax.linen as nn
 import jax.numpy as jnp
+from jax.typing import DTypeLike
 
 orthogonal = nn.initializers.orthogonal
 
@@ -27,7 +29,7 @@ class Conv(nn.Module):
     """A convolution of width 3 along the tile types, written as a matrix product (faster on a GPU)."""
 
     channels: int
-    dtype: jnp.dtype = jnp.float32
+    dtype: DTypeLike = jnp.float32
 
     @nn.compact
     def __call__(self, x):
@@ -38,7 +40,7 @@ class Conv(nn.Module):
 
 class ResBlock(nn.Module):
     channels: int
-    dtype: jnp.dtype
+    dtype: DTypeLike
 
     @nn.compact
     def __call__(self, x):
@@ -56,7 +58,7 @@ class ResBlock(nn.Module):
 class ResNet(nn.Module):
     channels: int = 256
     blocks: int = 9
-    dtype: jnp.dtype = jnp.bfloat16
+    dtype: DTypeLike = jnp.bfloat16
 
     @nn.compact
     def __call__(self, x):
@@ -75,7 +77,7 @@ class ActorCritic(nn.Module):
 
     num_actions: int
     num_bins: int = 193
-    dtype: jnp.dtype = jnp.bfloat16
+    dtype: DTypeLike = jnp.bfloat16
 
     @nn.compact
     def __call__(self, x):
