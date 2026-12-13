@@ -5,6 +5,11 @@ on:
       - main
 permissions:
   contents: write
+# One deploy at a time: two pushes in quick succession would both push gh-pages, and the
+# second push fails. A waiting run is replaced by a newer one, so the last push is deployed.
+concurrency:
+  group: docs
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
