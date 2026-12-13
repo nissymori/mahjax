@@ -12,8 +12,8 @@ a second model that predicts the result of the game from the scores after each r
 reward of our agent is only what the game counts: the change of its score in each round, and the placement points at the
 end of the game.
 
-The code is short: three files, about 430 lines. We think that it is a good start for your own agent: change the input,
-the network or the training, and train again.
+The code is short: three files, about 430 lines. We think that it is **a good start for your own agent**: change the input, rules, 
+the network or the algorithm, and train again.
 
 | File | Contents |
 |---|---|
@@ -45,9 +45,6 @@ These are not the ranking points of Tenhou's ranks (dan). The results below coun
 
 **Do not play on Tenhou with this agent**, or on other online services. The players there expect to play against people.
 The agent is also not the best for Tenhou's ranks: it did not learn for their ranking points.
-
-The weights come from a longer research version of this code, with the same training method. Its training time includes
-test games. `ppo.py` plays no test games and needs about 14 hours.
 
 ## Results
 
@@ -105,7 +102,7 @@ We used JAX 0.4.28. Newer versions are not tested yet.
 python ppo.py
 ```
 
-`ppo.py` saves the weights every 500 updates. The full training has 6,000 updates, and one takes 8.6 seconds on 8 A100. If
+The full training has 6,000 updates, and one takes 8.6 seconds on 8 A100. If
 you have fewer GPUs, make `num_envs` and `minibatch_size` smaller.
 
 ## The input of the network
