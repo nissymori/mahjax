@@ -218,3 +218,65 @@ def test_ppo_is_offered_for_red_4p_only(monkeypatch, with_flax: bool) -> None:
         assert ("ppo" in offered) == (env_id == "red_4p")
         default = "ppo" if with_flax and env_id == "red_4p" else "rule_based"
         assert registry.default_for(env_id).agent_id == default, env_id
+
+
+def _drive_until(match: Match, frames, wanted, *, max_steps: int = 4000):
+    """Play the human seat with the heuristic until ``wanted(prompt)`` holds for the
+    prompt on screen; returns that batch of frames, or None if the game ended first."""
+    import jax
+
+    for _ in range(max_steps):
+        if match.game_over:
+            return None
+        if match.result is not None:
+            match.next_round()
+            frames = [match.view]
+            continue
+        prompt = frames[-1]["prompt"]
+        assert prompt is not None
+        if wanted(prompt):
+            return frames
+        key = jax.random.PRNGKey(match.step_index)
+        frames = match.act(int(jax.device_get(match.agent.act(match.state, key))))
+    return None
+
+
+def _kinds(prompt) -> set:
+    return {opt["kind"] for opt in prompt["options"]}
+
+
+@pytest.mark.parametrize("env_id", ("red_4p", "transparent_4p"))
+def test_auto_win_takes_every_win_without_asking(registry: AgentRegistry, env_id: str) -> None:
+    match = _match(registry, env_id=env_id, round_mode="east", seed=1, human_seat=0, auto_win=True)
+    asked = _drive_until(match, match.start(), lambda p: bool(_kinds(p) & {"ron", "tsumo"}))
+    assert asked is None, f"a win was asked about: {_kinds(asked[-1]['prompt'])}"
+    assert match.game_over
+    human_wins = [e for e in match.events if e["type"] == "hora" and e["actor"] == 0]
+    assert human_wins, "the human never won, so auto win was never tried"
+
+
+def test_an_option_turned_on_answers_the_question_on_screen(registry: AgentRegistry) -> None:
+    """No calls switched on at a call offer passes it, and auto win at a win takes it; the
+    frames run on to the next decision. An option that answers nothing returns no frames."""
+    match = _match(registry, env_id="red_4p", round_mode="east", seed=8, human_seat=0)
+    rules = match.rules
+
+    frames = _drive_until(
+        match, match.start(), lambda p: p["kind"] == "claim" and "ron" not in _kinds(p)
+    )
+    assert frames is not None, "no call offer came up"
+    assert match.set_options(auto_win=True) == []  # a call offer has no win to take
+    at = len(match.actions)
+    frames = match.set_options(no_calls=True)
+    assert match.actions[at] == rules.PASS
+    _assert_frames_stop_somewhere(frames, match)
+
+    match = _match(registry, env_id="red_4p", round_mode="east", seed=1, human_seat=0)
+    frames = _drive_until(match, match.start(), lambda p: bool(_kinds(p) & {"ron", "tsumo"}))
+    assert frames is not None, "no win came up"
+    at = len(match.actions)
+    frames = match.set_options(auto_win=True)
+    assert match.actions[at] in (rules.RON, rules.TSUMO)
+    _assert_frames_stop_somewhere(frames, match)
+    assert match.result is not None
+    assert match.options == {"hideHands": True, "noCalls": False, "autoWin": True}

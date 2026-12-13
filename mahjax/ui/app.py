@@ -73,6 +73,7 @@ class CreateGame(BaseModel):
     human_name: str = "You"
     hide_hands: bool = True
     no_calls: bool = False
+    auto_win: bool = False
     save_record: bool = True
 
 
@@ -83,6 +84,7 @@ class ActRequest(BaseModel):
 class OptionsRequest(BaseModel):
     hide_hands: Optional[bool] = None
     no_calls: Optional[bool] = None
+    auto_win: Optional[bool] = None
 
 
 class CreateReplay(BaseModel):
@@ -179,6 +181,7 @@ def _register_games(app: FastAPI, sessions: _Sessions) -> None:
             agent_id=agent.agent_id,
             hide_hands=req.hide_hands,
             no_calls=req.no_calls,
+            auto_win=req.auto_win,
             save_record=req.save_record,
         )
         with sessions.lock:
@@ -197,7 +200,7 @@ def _register_games(app: FastAPI, sessions: _Sessions) -> None:
             frames = match.start()
             sessions.games[match.id] = match
             sessions.evict(sessions.games, MAX_GAMES)
-            return {"gameId": match.id, "frames": frames, "seed": seed}
+            return {"gameId": match.id, "frames": frames, "seed": seed, "options": match.options}
 
     @app.get("/api/games/{game_id}")
     def get_game(game_id: str) -> Dict[str, Any]:
@@ -205,7 +208,12 @@ def _register_games(app: FastAPI, sessions: _Sessions) -> None:
             match = sessions.game(game_id)
             # The record id travels with the state so a reloaded page can still
             # offer to open the finished game.
-            return {"gameId": match.id, "frames": [match.view], "recordId": match.record_id}
+            return {
+                "gameId": match.id,
+                "frames": [match.view],
+                "recordId": match.record_id,
+                "options": match.options,
+            }
 
     @app.post("/api/games/{game_id}/act")
     def act(game_id: str, req: ActRequest) -> Dict[str, Any]:
@@ -228,8 +236,16 @@ def _register_games(app: FastAPI, sessions: _Sessions) -> None:
     def set_options(game_id: str, req: OptionsRequest) -> Dict[str, Any]:
         with sessions.lock:
             match = sessions.game(game_id)
-            match.set_options(hide_hands=req.hide_hands, no_calls=req.no_calls)
-            return {"gameId": match.id, "frames": [match.view]}
+            frames = match.set_options(hide_hands=req.hide_hands, no_calls=req.no_calls, auto_win=req.auto_win)
+            # "advanced": an option answered the pending decision, and the frames run on from
+            # it. Otherwise the one frame is the position as it stands, under the new options.
+            return {
+                "gameId": match.id,
+                "frames": frames or [match.view],
+                "advanced": bool(frames),
+                "recordId": match.record_id,
+                "options": match.options,
+            }
 
     @app.delete("/api/games/{game_id}")
     def delete_game(game_id: str) -> Dict[str, Any]:

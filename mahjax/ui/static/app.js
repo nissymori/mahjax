@@ -9,7 +9,9 @@ const el = {
   seats: $("seats"),
   center: $("center"),
   actions: $("actions"),
-  empty: $("empty"),
+  start: $("start"),
+  startNote: $("startNote"),
+  playTools: $("playTools"),
   status: $("status"),
   drawer: $("drawer"),
   scrim: $("scrim"),
@@ -88,6 +90,9 @@ const TEXT = {
     transparent: "透明牌麻雀",
     riverTiles: (n) => `河 ${n}/70`,
     unfinished: "中断",
+    newGame: "新規対局",
+    backToGame: "対局に戻る",
+    confirmEnd: "対局を終了しますか？",
     starting: "準備中…",
     loading: "牌譜を読み込み中…",
     cannotOpen: (message) => `このページを開けません: ${message}`,
@@ -144,6 +149,9 @@ const TEXT = {
     transparent: "Transparent mahjong",
     riverTiles: (n) => `River ${n}/70`,
     unfinished: "unfinished",
+    newGame: "New game",
+    backToGame: "Back to the game",
+    confirmEnd: "End this game?",
     starting: "Starting…",
     loading: "Loading the record…",
     cannotOpen: (message) => `Cannot open this page: ${message}`,
@@ -201,6 +209,9 @@ const TEXT = {
     transparent: "투명패 마작",
     riverTiles: (n) => `강 ${n}/70`,
     unfinished: "중단",
+    newGame: "새 대국",
+    backToGame: "대국으로 돌아가기",
+    confirmEnd: "대국을 종료할까요?",
     starting: "준비 중…",
     loading: "패보를 불러오는 중…",
     cannotOpen: (message) => `이 페이지를 열 수 없습니다: ${message}`,
@@ -258,6 +269,9 @@ const TEXT = {
     transparent: "透明牌麻将",
     riverTiles: (n) => `河 ${n}/70`,
     unfinished: "中断",
+    newGame: "新对局",
+    backToGame: "返回对局",
+    confirmEnd: "要结束对局吗？",
     starting: "准备中…",
     loading: "正在读取牌谱…",
     cannotOpen: (message) => `无法打开此页面：${message}`,
@@ -270,8 +284,11 @@ function say(key, ...args) {
   return typeof entry === "function" ? entry(...args) : entry;
 }
 
-/** Seats are named by their index in the env, whoever plays them. */
-function seatLabel(seat) {
+/** A seat as the board names it: yours by your name (You unless 詳細設定 gives another),
+ *  the others by their index in the env. ``seats`` are a frame's or a replay's. */
+function seatLabel(seat, seats = S.current && S.current.seats) {
+  const info = seats && seats[seat];
+  if (info && info.kind === "human") return info.name || "You";
   return `Player ${seat}`;
 }
 
@@ -301,6 +318,10 @@ const S = {
   lastGameRequest: null,
   autoOn: false,
   autoTimer: null,
+  // The options of the toggles beside the board, kept for the next game too.
+  hideHands: true,
+  noCalls: false,
+  autoWin: false,
 };
 
 // ------------------------------------------------------------------- network
@@ -324,16 +345,27 @@ async function call(method, url, body) {
   return res.status === 204 ? null : res.json();
 }
 
+/** The game's requests go one at a time, in the order they were made, so that the
+ *  frames of a toggle never arrive ahead of those of the move made before it. */
+let inFlight = Promise.resolve();
+
+function inTurn(request) {
+  const run = inFlight.then(request, request);
+  inFlight = run.catch(() => {});
+  return run;
+}
+
 const api = {
   agents: (env) => call("GET", `/api/agents?env=${encodeURIComponent(env)}`),
   createGame: (body) => call("POST", "/api/games", body),
   getGame: (id) => call("GET", `/api/games/${id}`),
-  act: (id, action) => call("POST", `/api/games/${id}/act`, { action }),
-  nextRound: (id) => call("POST", `/api/games/${id}/next`, {}),
-  options: (id, body) => call("PATCH", `/api/games/${id}`, body),
+  act: (id, action) => inTurn(() => call("POST", `/api/games/${id}/act`, { action })),
+  nextRound: (id) => inTurn(() => call("POST", `/api/games/${id}/next`, {})),
+  options: (id, body) => inTurn(() => call("PATCH", `/api/games/${id}`, body)),
   endGame: (id) => call("DELETE", `/api/games/${id}`),
   records: () => call("GET", "/api/records"),
   openReplay: (recordId) => call("POST", "/api/replays", { record_id: recordId }),
+  closeReplay: (id) => call("DELETE", `/api/replays/${id}`),
   frames: (id, from, to, viewpoint, showAll) =>
     call(
       "GET",
@@ -458,17 +490,80 @@ function viewpointSeat(v) {
   return human < 0 ? 0 : human;
 }
 
+/** Between the board and the panel beside or below it. */
+const PANEL_GAP = 12;
+
+/** What sits off the board: the toggles in a game. */
+function sidePanel() {
+  return el.playTools.hidden ? null : el.playTools;
+}
+
+/** Size the board to the stage. A side panel goes where it costs the board the least: in
+ *  a column beside it on a wide screen, in a row below it on a tall one. The board stays
+ *  centred where the room around it allows, and otherwise moves over just enough. */
 function fit() {
+  // The stage's padding (8px a side) is the board's margin.
   const box = el.stage.getBoundingClientRect();
-  const side = Math.max(260, Math.floor(Math.min(box.width, box.height)) - 8);
+  const width = box.width - 16;
+  const height = box.height - 16;
+  const panel = sidePanel();
+  let side = Math.min(width, height);
+  let shiftX = 0;
+  let shiftY = 0;
+  if (panel) {
+    // Measured as the stylesheet lays it out, before placePanel() sizes it to the board.
+    panel.style.width = "";
+    panel.style.maxHeight = "";
+    panel.dataset.layout = "row";
+    const row = panel.getBoundingClientRect();
+    panel.dataset.layout = "column";
+    const column = panel.getBoundingClientRect();
+    const beside = Math.min(height, width - column.width - PANEL_GAP);
+    const below = Math.min(width, height - row.height - PANEL_GAP);
+    if (beside >= below) {
+      side = beside;
+      shiftX = -Math.max(0, column.width + PANEL_GAP - (width - side) / 2);
+    } else {
+      panel.dataset.layout = "row";
+      side = below;
+      shiftY = -Math.max(0, row.height + PANEL_GAP - (height - side) / 2);
+    }
+  }
+  side = Math.max(260, Math.floor(side));
+  // A board this small has no room for some labels.
+  el.table.classList.toggle("compact", side < 520);
   el.table.style.setProperty("--t", `${side}px`);
   el.table.style.setProperty("--u", `${side / 100}px`);
+  el.table.style.left = `${shiftX}px`;
+  el.table.style.top = `${shiftY}px`;
+  if (panel) placePanel(panel);
+}
+
+/** The toggles sit level with your hand, or centred below the board. */
+function placePanel(panel) {
+  const stage = el.stage.getBoundingClientRect();
+  const table = el.table.getBoundingClientRect();
+  const column = panel.dataset.layout === "column";
+  const box = panel.getBoundingClientRect();
+  let left;
+  let top;
+  if (column) {
+    left = table.right + PANEL_GAP;
+    top = table.bottom - box.height;
+  } else {
+    left = table.left + (table.width - box.width) / 2;
+    top = table.bottom + PANEL_GAP;
+  }
+  panel.style.left = `${Math.round(left - stage.left)}px`;
+  panel.style.top = `${Math.round(top - stage.top)}px`;
 }
 
 function render(v, opts = {}) {
   S.current = v;
   el.table.hidden = false;
-  el.empty.hidden = true;
+  el.start.hidden = true;
+  el.playTools.hidden = S.mode !== "play";
+  $("endBtn").hidden = S.mode !== "play";
   fit();
   const vp = viewpointSeat(v);
   renderSeats(v, vp);
@@ -979,28 +1074,35 @@ async function presentResult(frame) {
   const r = frame.result;
   const calls = calloutsFor(r);
   const reveal = revealsAnotherHand(S.current, frame);
+  // A game ended (対局終了) during one of the pauses is not drawn again.
+  const gameId = S.gameId;
   if (calls.length) {
     showCallouts(S.current || frame, calls);
     await wait(beat);
+    if (S.gameId !== gameId) return;
   }
   render(frame, { overlay: false });
   await wait(beat + 400 + (reveal ? LOOK_AT_HANDS : 0));
+  if (S.gameId !== gameId) return;
   clearCallouts();
   renderResult(frame);
 }
 
 async function sendAction(action, node) {
   if (S.busy || !S.gameId) return;
+  const gameId = S.gameId;
   S.busy = true;
   if (node) node.classList.add("pending");
   el.actions.textContent = "";
   try {
-    const data = await api.act(S.gameId, action);
+    const data = await api.act(gameId, action);
     S.busy = false;
+    if (S.gameId !== gameId) return; // the game was ended while the move was on its way
     if (data.recordId) S.recordId = data.recordId;
     play(data.frames);
   } catch (err) {
     S.busy = false;
+    if (S.gameId !== gameId) return;
     el.status.textContent = err.message;
     if (S.current) render(S.current);
   }
@@ -1198,17 +1300,12 @@ function showFinal(v) {
 $("finalQuit").addEventListener("click", async () => {
   el.overlay.hidden = true;
   if (S.gameId) await api.endGame(S.gameId).catch(() => {});
-  S.gameId = null;
-  S.mode = "idle";
-  S.queue.length = 0;
   remember(null);
-  el.table.hidden = true;
-  el.empty.hidden = false;
-  refreshRecords();
+  showStart();
 });
 
 $("finalAgain").addEventListener("click", async () => {
-  const body = { ...(S.lastGameRequest || {}) };
+  const body = { ...(S.lastGameRequest || {}), hide_hands: S.hideHands, no_calls: S.noCalls, auto_win: S.autoWin };
   delete body.seed; // a rematch should deal a new game, not repeat this one
   el.overlay.hidden = true;
   if (S.gameId) await api.endGame(S.gameId).catch(() => {});
@@ -1238,12 +1335,14 @@ el.resultNext.addEventListener("click", async () => {
     return;
   }
   el.overlay.hidden = true;
+  const gameId = S.gameId;
   try {
-    const data = await api.nextRound(S.gameId);
+    const data = await api.nextRound(gameId);
+    if (S.gameId !== gameId) return; // ended meanwhile
     if (data.recordId) S.recordId = data.recordId;
     play(data.frames);
   } catch (err) {
-    el.status.textContent = err.message;
+    if (S.gameId === gameId) el.status.textContent = err.message;
   }
 });
 
@@ -1428,7 +1527,6 @@ function openDrawer(open) {
 
 $("menuBtn").addEventListener("click", () => openDrawer(el.drawer.hidden));
 el.scrim.addEventListener("click", () => openDrawer(false));
-$("emptyStart").addEventListener("click", () => openDrawer(true));
 
 async function refreshAgents() {
   const env = $("cfgEnv").value;
@@ -1440,6 +1538,7 @@ async function refreshAgents() {
       const option = document.createElement("option");
       option.value = agent.id;
       option.textContent = agent.name;
+      option.title = agent.description || "";
       select.append(option);
     }
   } catch (err) {
@@ -1461,6 +1560,49 @@ $("cfgEnv").addEventListener("change", () => {
   refreshAgents();
 });
 fitSeatChoices();
+
+/** The start screen's title, in the page's language. */
+function renderStartTitle() {
+  $("startTitle").textContent = say("newGame");
+}
+
+/** The way out of a replay, at the top right where 対局終了 is in a game: back to the game
+ *  the record was opened from, if one is still on, or to the start screen. */
+function renderReplayClose() {
+  $("replayClose").textContent = say(remembered() ? "backToGame" : "newGame");
+}
+
+/** The start screen's other way: the saved games, in the menu. */
+$("startRecords").addEventListener("click", () => {
+  openDrawer(true);
+  refreshRecords();
+  el.recordList.scrollIntoView({ block: "nearest" });
+});
+
+/** Back to the start screen, from a finished game or a replay. */
+function showStart() {
+  stopAuto();
+  if (S.timer !== null) window.clearTimeout(S.timer);
+  S.timer = null;
+  S.queue.length = 0;
+  S.mode = "idle";
+  S.gameId = null;
+  S.replay = null;
+  S.frames = [];
+  S.current = null;
+  clearCallouts();
+  el.table.hidden = true;
+  el.overlay.hidden = true;
+  el.replayBar.hidden = true;
+  el.replayTools.hidden = true;
+  el.playTools.hidden = true;
+  $("endBtn").hidden = true;
+  el.status.textContent = "";
+  el.startNote.textContent = "";
+  $("startBtn").disabled = false;
+  el.start.hidden = false;
+  refreshRecords();
+}
 
 /** The rules as the menu names them: "赤あり", or "三人麻雀 赤あり". */
 function ruleName(env) {
@@ -1502,15 +1644,17 @@ $("refreshRecords").addEventListener("click", refreshRecords);
 function collectGameRequest() {
   const seatValue = $("cfgSeat").value;
   const seed = $("cfgSeed").value;
+  const mode = el.start.querySelector('input[name="cfgMode"]:checked');
   const body = {
     env_id: $("cfgEnv").value,
-    round_mode: $("cfgMode").value,
+    round_mode: mode ? mode.value : "half",
     agent_id: $("cfgAgent").value || null,
     human_seat: seatValue === "none" ? null : seatValue === "random" ? 0 : Number(seatValue),
     random_seat: seatValue === "random",
     human_name: $("cfgName").value || "You",
-    hide_hands: $("optHide").checked,
-    no_calls: $("optNoCalls").checked,
+    hide_hands: S.hideHands,
+    no_calls: S.noCalls,
+    auto_win: S.autoWin,
     save_record: $("cfgSave").checked,
   };
   if (seed !== "") body.seed = Number(seed);
@@ -1522,46 +1666,37 @@ async function startGame(body) {
   S.lastGameRequest = body;
   S.recordId = null;
   clearCallouts();
-  el.status.textContent = say("starting");
+  // Said where the player is looking: on the start screen, or over the last game's board.
+  const note = el.start.hidden ? el.status : el.startNote;
+  note.textContent = say("starting");
+  $("startBtn").disabled = true;
   try {
     const data = await api.createGame(body);
+    note.textContent = "";
     if (data.gameId === null) {
-      el.status.textContent = "";
       if (data.recordId) await openReplay({ id: data.recordId });
       return;
     }
     S.mode = "play";
     S.gameId = data.gameId;
     remember(data.gameId);
+    applyOptions(data.options);
     S.replay = null;
     S.frames = [];
     S.queue.length = 0;
     el.replayBar.hidden = true;
     el.replayTools.hidden = true;
-    el.status.textContent = "";
     play(data.frames);
   } catch (err) {
-    el.status.textContent = err.message;
+    note.textContent = err.message;
+  } finally {
+    $("startBtn").disabled = false;
   }
 }
 
-$("startBtn").addEventListener("click", async () => {
-  openDrawer(false);
+el.start.addEventListener("submit", async (e) => {
+  e.preventDefault();
   await startGame(collectGameRequest());
-});
-
-$("endBtn").addEventListener("click", async () => {
-  if (!S.gameId) return;
-  await api.endGame(S.gameId).catch(() => {});
-  S.gameId = null;
-  remember(null);
-  S.mode = "idle";
-  S.queue.length = 0;
-  el.table.hidden = true;
-  el.empty.hidden = false;
-  el.overlay.hidden = true;
-  openDrawer(false);
-  refreshRecords();
 });
 
 /** A saved record, or on a page saved with its replay, the replay it carries. */
@@ -1582,12 +1717,13 @@ async function openReplay(record) {
     replay.seats.forEach((seat, i) => {
       const option = document.createElement("option");
       option.value = String(i);
-      option.textContent = seatLabel(i);
+      option.textContent = seatLabel(i, replay.seats);
       el.viewpoint.append(option);
     });
     el.viewpoint.value = String(S.viewpoint);
-    el.showAll.value = "1";
+    el.showAll.value = S.showAll ? "1" : "0";
     updateAutoButton();
+    renderReplayClose();
     el.replayTools.hidden = false;
     el.replayBar.hidden = false;
     el.status.textContent = "";
@@ -1597,11 +1733,63 @@ async function openReplay(record) {
   }
 }
 
+/** 対局終了: give the game up, once the player says so, and go back to the start screen.
+ *  The server forgets it (a full UI saves what was played, as a record). */
+$("endBtn").addEventListener("click", async () => {
+  if (!S.gameId || !window.confirm(say("confirmEnd"))) return;
+  const gameId = S.gameId;
+  remember(null);
+  showStart();
+  await api.endGame(gameId).catch(() => {});
+  refreshRecords(); // the game just ended may be among them now
+});
+
+/** Closing a record goes back to the game it was opened from, if one is still on. */
+$("replayClose").addEventListener("click", async () => {
+  if (S.replay && S.replay.replayId) api.closeReplay(S.replay.replayId).catch(() => {});
+  const gameId = remembered();
+  if (gameId && (await resumeGame(gameId))) return;
+  showStart();
+});
+
 // ------------------------------------------------------------------ settings
 
-$("optDelay").addEventListener("input", (e) => {
-  S.delay = Number(e.target.value);
+/** The language, the move delay and the toggles are the player's, not one game's: they
+ *  are kept in the browser for the next visit. */
+const PREFS_KEY = "mahjax.prefs";
+
+function savePrefs() {
+  try {
+    const prefs = { lang: S.lang, delay: S.delay, hideHands: S.hideHands, noCalls: S.noCalls, autoWin: S.autoWin };
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch (_) {
+    /* private windows and blocked site data: the settings last until the page closes */
+  }
+}
+
+function loadPrefs() {
+  let prefs = {};
+  try {
+    prefs = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}") || {};
+  } catch (_) {
+    return;
+  }
+  if (prefs.lang in TEXT) S.lang = prefs.lang;
+  if (Number.isFinite(prefs.delay)) setDelay(prefs.delay);
+  S.hideHands = prefs.hideHands !== false;
+  S.noCalls = prefs.noCalls === true;
+  S.autoWin = prefs.autoWin === true;
+}
+
+function setDelay(ms) {
+  S.delay = ms;
+  $("optDelay").value = String(ms);
   $("optDelayValue").textContent = `${S.delay}ms`;
+}
+
+$("optDelay").addEventListener("input", (e) => {
+  setDelay(Number(e.target.value));
+  savePrefs();
 });
 
 /** index.html's fixed words: each element keeps its Japanese the first time it
@@ -1629,23 +1817,73 @@ function applyLang() {
   }
 }
 
-$("optLang").addEventListener("change", (e) => {
-  S.lang = e.target.value;
+/** The language is asked on the start screen and kept in the menu; the two say the same. */
+function setLang(lang) {
+  S.lang = lang;
+  $("optLang").value = lang;
+  $("cfgLang").value = lang;
   applyLang();
   updateAutoButton();
-  if (!embedded) refreshRecords();
-  if (!S.current) return;
-  const standings = !el.finalPanel.hidden;
-  render(S.current);
-  if (standings) showFinal(S.current);
-});
+  renderStartTitle();
+  renderReplayClose();
+}
 
-for (const [id, key] of [["optHide", "hide_hands"], ["optNoCalls", "no_calls"]]) {
-  $(id).addEventListener("change", async (e) => {
+for (const id of ["optLang", "cfgLang"]) {
+  $(id).addEventListener("change", (e) => {
+    setLang(e.target.value);
+    savePrefs();
+    if (!embedded) refreshRecords();
+    if (!S.current) return;
+    // The standings only if they are on screen: a replay opened from them leaves the panel
+    // unhidden under a hidden overlay, with a board that has no result to stand on.
+    const standings = !el.overlay.hidden && !el.finalPanel.hidden;
+    render(S.current);
+    if (standings) showFinal(S.current);
+  });
+}
+
+/** The toggles beside the board: 手牌を隠す (the opponents' hands face down), 鳴きなし (pass
+ *  every call but ron) and 自動和了 (take every win). The server plays them; a toggle that
+ *  answers the question on screen answers it. */
+const TOGGLES = [
+  ["optHide", "hideHands", "hide_hands"],
+  ["optNoCalls", "noCalls", "no_calls"],
+  ["optAutoWin", "autoWin", "auto_win"],
+];
+
+function renderToggles() {
+  for (const [id, key] of TOGGLES) $(id).setAttribute("aria-pressed", String(S[key]));
+}
+
+/** The options of the game on the server, as it reports them. */
+function applyOptions(options) {
+  if (!options) return;
+  for (const [, key] of TOGGLES) {
+    if (typeof options[key] === "boolean") S[key] = options[key];
+  }
+  renderToggles();
+}
+
+for (const [id, key, wire] of TOGGLES) {
+  $(id).addEventListener("click", async () => {
+    S[key] = !S[key];
+    renderToggles();
+    savePrefs();
     if (!S.gameId) return;
+    const gameId = S.gameId;
     try {
-      const data = await api.options(S.gameId, { [key]: e.target.checked });
-      if (!S.queue.length) render(data.frames[0]);
+      const data = await api.options(gameId, { [wire]: S[key] });
+      if (S.gameId !== gameId) return; // ended meanwhile
+      if (data.recordId) S.recordId = data.recordId;
+      // Nothing answered: the one frame is the position under the new options (the hands
+      // turned over or back), drawn unless frames are still waiting to be shown.
+      if (!data.advanced) {
+        if (!S.queue.length) render(data.frames[0]);
+        return;
+      }
+      // The question still queued to be shown has been answered.
+      for (const frame of S.queue) frame.prompt = null;
+      play(data.frames);
     } catch (err) {
       el.status.textContent = err.message;
     }
@@ -1692,21 +1930,42 @@ async function restore() {
     return;
   }
   const gameId = params.get("game") || remembered();
-  if (!gameId) return;
+  if (gameId && (await resumeGame(gameId))) return;
+  showStart();
+}
+
+/** Back into a game on the server, as it stands. False if it is gone. */
+async function resumeGame(gameId) {
   let data;
   try {
     data = await api.getGame(gameId);
   } catch (_) {
     remember(null); // the game is gone; fall back to the start screen
-    return;
+    return false;
   }
   // Deliberately outside the catch: a failure to draw is a bug, not a missing
   // game, and swallowing it here would look like "nothing was saved".
+  stopAuto();
   S.mode = "play";
   S.gameId = gameId;
   S.recordId = data.recordId || null;
+  S.replay = null;
+  S.frames = [];
+  S.queue.length = 0;
+  el.replayBar.hidden = true;
+  el.replayTools.hidden = true;
+  el.overlay.hidden = true;
+  el.status.textContent = "";
   remember(gameId);
+  applyOptions(data.options);
   render(data.frames[0]);
+  return true;
+}
+
+async function boot() {
+  renderStartTitle();
+  refreshAgents();
+  await restore();
 }
 
 async function openEmbedded(node) {
@@ -1719,11 +1978,13 @@ async function openEmbedded(node) {
   await openReplay(null);
 }
 
+loadPrefs();
+setLang(S.lang);
+renderToggles();
+
 const carried = $("mahjax-data");
 if (carried) {
   openEmbedded(carried);
 } else {
-  refreshAgents();
-  refreshRecords();
-  restore();
+  boot();
 }

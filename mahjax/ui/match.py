@@ -49,6 +49,8 @@ class MatchConfig:
     agent_id: Optional[str] = None
     hide_hands: bool = True
     no_calls: bool = False
+    #: Take every win on offer (ron or tsumo) for the human, without asking.
+    auto_win: bool = False
     save_record: bool = True
 
 
@@ -260,10 +262,11 @@ class Match:
         return post
 
     def start(self) -> List[Dict[str, Any]]:
-        frames = [self._frame(self.state, prompt=self._human_prompt())]
-        if frames[0].get("prompt") is not None:
-            return frames
-        return frames[:1] + self.advance()
+        prompt = self._human_prompt()
+        legal = self.rules.legal_actions(self.state)
+        if prompt is not None and self._auto_action(legal) is None:
+            return [self._frame(self.state, prompt=prompt)]
+        return [self._frame(self.state)] + self.advance()
 
     def act(self, action: int) -> List[Dict[str, Any]]:
         """Apply the human's decision, then run on to their next one."""
@@ -299,13 +302,36 @@ class Match:
         self.events.append(mjai.start_kyoku_event(self.rules, self.state))
         return self.advance()
 
+    @property
+    def options(self) -> Dict[str, bool]:
+        """The options a player can change during the game, as the client names them."""
+        return {
+            "hideHands": self.config.hide_hands,
+            "noCalls": self.config.no_calls,
+            "autoWin": self.config.auto_win,
+        }
+
     def set_options(
-        self, *, hide_hands: Optional[bool] = None, no_calls: Optional[bool] = None
-    ) -> None:
+        self,
+        *,
+        hide_hands: Optional[bool] = None,
+        no_calls: Optional[bool] = None,
+        auto_win: Optional[bool] = None,
+    ) -> List[Dict[str, Any]]:
+        """Change the options. An option that now answers the decision the human is being
+        asked (no calls at a call offer, auto win at a win) answers it at once: the frames
+        from there to the human's next decision are returned. Otherwise none are."""
         if hide_hands is not None:
             self.config.hide_hands = bool(hide_hands)
         if no_calls is not None:
             self.config.no_calls = bool(no_calls)
+        if auto_win is not None:
+            self.config.auto_win = bool(auto_win)
+        if self.result is not None or self.game_over or self._human_prompt() is None:
+            return []
+        if self._auto_action(self.rules.legal_actions(self.state)) is None:
+            return []
+        return self.advance()
 
     def _apply_and_frame(self, action: int, frames: List[Dict[str, Any]]) -> None:
         pre_visible = action not in (self.rules.PASS, self.rules.DUMMY)
@@ -337,11 +363,9 @@ class Match:
                 return frames
 
             if seat == self.config.human_seat:
-                if legal == [self.rules.TSUMOGIRI]:
-                    self._apply_and_frame(self.rules.TSUMOGIRI, frames)
-                    continue
-                if self.config.no_calls and self._is_skippable_claim(legal):
-                    self._apply_and_frame(self.rules.PASS, frames)
+                auto = self._auto_action(legal)
+                if auto is not None:
+                    self._apply_and_frame(auto, frames)
                     continue
                 prompt = view.build_prompt(self.rules, self.state, seat)
                 if prompt is None:
@@ -360,6 +384,19 @@ class Match:
                 return frames
             self._apply_and_frame(action, frames)
         raise RuntimeError("advance() exceeded its step budget; the env is looping")
+
+    def _auto_action(self, legal: Sequence[int]) -> Optional[int]:
+        """The action the server plays for the human without asking, or ``None``: a forced
+        tsumogiri, a win under auto win, a pass on a call offer under no calls."""
+        if list(legal) == [self.rules.TSUMOGIRI]:
+            return self.rules.TSUMOGIRI
+        if self.config.auto_win:
+            for win in (self.rules.RON, self.rules.TSUMO):
+                if win in legal:
+                    return win
+        if self.config.no_calls and self._is_skippable_claim(legal):
+            return self.rules.PASS
+        return None
 
     def _is_skippable_claim(self, legal: Sequence[int]) -> bool:
         """A call prompt with nothing but calls in it -- safe to auto-pass.
