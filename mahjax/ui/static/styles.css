@@ -89,11 +89,47 @@ button.ghost { background: transparent; }
 .icon-btn { padding: 4px 10px; background: transparent; border-color: transparent; }
 .icon-btn:hover:not(:disabled) { background: #fff; border-color: var(--line); }
 
+/* The toggles of a game in progress: a filled pill, with its dot lit, is on. They sit
+   off the board, beside it in a column or below it in a row; fit() in app.js picks the
+   one that leaves the board bigger and sets left and top. */
+.play-tools {
+  position: absolute;
+  z-index: 2;
+  width: max-content;
+  display: flex;
+  gap: 6px;
+}
+.play-tools[data-layout="column"] { flex-direction: column; align-items: stretch; }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  font-size: 13px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.toggle::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+.toggle[aria-pressed="true"] { background: var(--key); border-color: transparent; color: #fff; }
+.toggle[aria-pressed="true"]::before { background: currentColor; }
+
+/* 対局終了, at the right end of the bar while a game is on. */
+.end-btn, .nav-btn { padding: 4px 11px; font-size: 13px; white-space: nowrap; }
+.end-btn:hover:not(:disabled) { border-color: #c96a63; color: #a8322b; }
+
 .replay-tools { display: flex; gap: 12px; align-items: center; font-size: 13px; }
 .replay-tools label { display: flex; gap: 6px; align-items: center; color: var(--ink-dim); }
 .replay-tools select { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
 
 .stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -101,7 +137,57 @@ button.ghost { background: transparent; }
   padding: 8px;
 }
 
-.empty { text-align: center; color: var(--ink-dim); display: grid; gap: 14px; justify-items: center; }
+/* -------------------------------------------------------------- start screen */
+
+.start {
+  width: min(380px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 24px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
+}
+
+.start-title { margin: 0; font-size: 20px; }
+.start label, .start .field { display: grid; gap: 5px; font-size: 13px; color: var(--ink-dim); }
+.start label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.start select, .start input[type="number"], .start input[type="text"] {
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 14px;
+}
+.start input[type="checkbox"] { accent-color: var(--key); }
+
+/* The length: three buttons in one, the chosen one filled. */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.start .segmented label { display: block; position: relative; }
+.segmented input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.segmented span { display: block; padding: 7px 0; text-align: center; font-size: 14px; color: var(--ink); background: #fff; }
+.segmented label + label span { border-left: 1px solid var(--line); }
+.segmented input:checked + span { background: var(--key); color: #fff; font-weight: 600; }
+.segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.start .more summary { cursor: pointer; font-size: 13px; color: var(--ink-dim); width: fit-content; }
+.start .more-body { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.start button[type="submit"] { padding: 10px 12px; font-size: 15px; }
+.start-records { margin-top: -6px; font-size: 13px; color: var(--ink-dim); }
+.start-note { margin: -4px 0 0; text-align: center; }
+.start-note:empty { display: none; }
 
 .replay-bar {
   flex: none;
@@ -112,6 +198,18 @@ button.ghost { background: transparent; }
   padding: 8px;
   background: var(--bar);
   border-top: 1px solid var(--line);
+}
+.replay-bar button { white-space: nowrap; }
+
+/* A phone: the replay's selects without their words, and its bar without the jumps to
+   the first and the last step, so that each fits on one line. */
+@media (max-width: 520px) {
+  .replay-tools { gap: 6px; }
+  .replay-tools label > span { display: none; }
+  .replay-bar { gap: 2px; padding: 6px 4px; }
+  .replay-bar .icon-btn { padding: 4px 7px; }
+  .replay-bar [data-jump="first"], .replay-bar [data-jump="last"] { display: none; }
+  .replay-label { width: clamp(12ch, calc(100vw - 230px), 46ch); }
 }
 
 .replay-bar .auto { min-width: 5ch; border-color: var(--line); background: #fff; }

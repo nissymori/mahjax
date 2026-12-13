@@ -26,7 +26,11 @@
         <option value="0" data-en="Viewpoint only" data-ko="시점 플레이어만" data-zh="仅视角">視点のみ</option>
       </select>
     </label>
+    <!-- Out of a replay: back to the game it was opened from, or to the start screen (renderReplayClose). -->
+    <button id="replayClose" class="nav-btn server-only" type="button"></button>
   </div>
+  <!-- While a game is on: give it up and go back to the start screen. -->
+  <button id="endBtn" class="end-btn server-only" type="button" hidden data-en="End game" data-ko="대국 종료" data-zh="结束对局">対局終了</button>
 </header>
 
 <main id="stage" class="stage">
@@ -35,10 +39,72 @@
     <div id="center" class="centre-box"></div>
     <div id="actions" class="actions"></div>
   </div>
-  <div id="empty" class="empty server-only">
-    <p data-en="Start a game, or open a record." data-ko="대국을 시작하거나 패보를 여세요." data-zh="开始对局，或打开牌谱。">対局を始めるか、牌譜を開いてください。</p>
-    <button id="emptyStart" class="primary" data-en="Start a game" data-ko="대국 시작" data-zh="开始对局">対局を始める</button>
+  <!-- While a game is on: beside the board, level with your hand, or below it on a tall
+       screen (fit() in app.js places them), so that they are where the pointer already is. -->
+  <div id="playTools" class="play-tools server-only" hidden>
+    <button id="optHide" class="toggle" type="button" aria-pressed="true" title="相手の手牌を伏せます（オフで全員の手牌を表示）" data-en-title="Keep the opponents' hands face down (off shows every hand)" data-ko-title="상대의 손패를 가립니다 (끄면 모든 손패를 표시)" data-zh-title="隐藏他家手牌（关闭后显示所有人的手牌）" data-en="Hide hands" data-ko="손패 숨기기" data-zh="隐藏手牌">手牌を隠す</button>
+    <button id="optNoCalls" class="toggle" type="button" aria-pressed="false" title="ポン・チー・カンを聞かずにパスします（ロンは聞きます）" data-en-title="Pass every pon, chi and kan without asking (ron is still offered)" data-ko-title="퐁·치·깡을 묻지 않고 넘깁니다 (론은 묻습니다)" data-zh-title="不询问碰、吃、杠，直接跳过（荣和仍会询问）" data-en="No calls" data-ko="울기 없음" data-zh="不鸣牌">鳴きなし</button>
+    <button id="optAutoWin" class="toggle" type="button" aria-pressed="false" title="ロン・ツモできるときは聞かずに和了ります" data-en-title="Win by ron or tsumo whenever you can, without asking" data-ko-title="론·쯔모가 가능하면 묻지 않고 화료합니다" data-zh-title="能荣和或自摸时不询问，直接和牌" data-en="Auto win" data-ko="자동 화료" data-zh="自动和牌">自動和了</button>
   </div>
+  <!-- The start screen: shown once the page knows there is no game to go back to. -->
+  <form id="start" class="start server-only" hidden>
+    <h1 id="startTitle" class="start-title"></h1>
+    <label><span data-en="Rules" data-ko="규칙" data-zh="规则">ルール</span>
+      <select id="cfgEnv">
+        <option value="red_4p" data-en="Red fives" data-ko="적도라 있음" data-zh="有赤牌">赤あり</option>
+        <option value="no_red_4p" data-en="No red fives" data-ko="적도라 없음" data-zh="无赤牌">赤なし</option>
+        <option value="red_3p" data-en="3-player, red fives" data-ko="3인 마작 적도라 있음" data-zh="三人麻将 有赤牌">三人麻雀 赤あり</option>
+        <option value="no_red_3p" data-en="3-player, no red fives" data-ko="3인 마작 적도라 없음" data-zh="三人麻将 无赤牌">三人麻雀 赤なし</option>
+        <option value="transparent_4p" data-en="Transparent mahjong (no red fives)" data-ko="투명패 마작 (적도라 없음)" data-zh="透明牌麻将（无赤牌）">透明牌麻雀（赤なし）</option>
+      </select>
+    </label>
+    <div class="field">
+      <span id="cfgModeLabel" data-en="Length" data-ko="대국 수" data-zh="长度">長さ</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="cfgModeLabel">
+        <label><input type="radio" name="cfgMode" value="single"><span data-en="One round" data-ko="단판전" data-zh="单局战">一局</span></label>
+        <label><input type="radio" name="cfgMode" value="east"><span data-en="East only" data-ko="동풍전" data-zh="东风战">東風</span></label>
+        <label><input type="radio" name="cfgMode" value="half" checked><span data-en="Half game" data-ko="반장전" data-zh="半庄战">半荘</span></label>
+      </div>
+    </div>
+    <label><span data-en="Model" data-ko="모델" data-zh="模型">モデル</span>
+      <select id="cfgAgent"></select>
+    </label>
+    <label><span data-en="Language" data-ko="언어" data-zh="语言">言語</span>
+      <select id="cfgLang">
+        <option value="ja">日本語</option>
+        <option value="en">English</option>
+        <option value="ko">한국어</option>
+        <option value="zh">简体中文</option>
+      </select>
+    </label>
+    <details class="more">
+      <summary data-en="More settings" data-ko="상세 설정" data-zh="更多设置">詳細設定</summary>
+      <div class="more-body">
+        <label><span data-en="Your seat" data-ko="내 자리" data-zh="我的座位">自席</span>
+          <select id="cfgSeat">
+            <option value="random" data-en="Random" data-ko="랜덤" data-zh="随机">ランダム</option>
+            <option value="0" data-en="East" data-ko="동" data-zh="东家">東</option>
+            <option value="1" data-en="South" data-ko="남" data-zh="南家">南</option>
+            <option value="2" data-en="West" data-ko="서" data-zh="西家">西</option>
+            <option value="3" data-en="North" data-ko="북" data-zh="北家">北</option>
+            <option value="none" data-en="None (agents only)" data-ko="없음 (에이전트끼리)" data-zh="无（仅代理对局）">なし（エージェント同士）</option>
+          </select>
+        </label>
+        <label><span data-en="Seed" data-ko="시드" data-zh="随机种子">シード</span>
+          <input id="cfgSeed" type="number" min="0" placeholder="空欄でランダム" data-en-placeholder="Random if empty" data-ko-placeholder="미입력시 랜덤" data-zh-placeholder="留空则随机">
+        </label>
+        <label><span data-en="Name" data-ko="이름" data-zh="名称">名前</span>
+          <input id="cfgName" type="text" value="You">
+        </label>
+        <label class="check">
+          <input id="cfgSave" type="checkbox" checked> <span data-en="Save the record" data-ko="대국 기록 저장" data-zh="保存对局记录">対局記録を保存</span>
+        </label>
+      </div>
+    </details>
+    <button id="startBtn" type="submit" class="primary" data-en="Start the game" data-ko="대국 시작" data-zh="开始对局">対局開始</button>
+    <button id="startRecords" class="ghost start-records" type="button" data-en="Open a record" data-ko="패보 보기" data-zh="查看牌谱">牌譜を見る</button>
+    <p id="startNote" class="hint start-note" role="status"></p>
+  </form>
 </main>
 
 <footer id="replayBar" class="replay-bar" hidden>
@@ -55,57 +121,8 @@
 <div id="scrim" class="scrim" hidden></div>
 
 <aside id="drawer" class="drawer" hidden aria-label="メニュー" data-en-label="Menu" data-ko-label="메뉴" data-zh-label="菜单">
-  <section class="server-only">
-    <h2 data-en="New game" data-ko="새 대국" data-zh="新对局">新規対局</h2>
-    <label><span data-en="Rules" data-ko="규칙" data-zh="规则">ルール</span>
-      <select id="cfgEnv">
-        <option value="red_4p" data-en="Red fives" data-ko="적도라 있음" data-zh="有赤牌">赤あり</option>
-        <option value="no_red_4p" data-en="No red fives" data-ko="적도라 없음" data-zh="无赤牌">赤なし</option>
-        <option value="red_3p" data-en="3-player, red fives" data-ko="3인 마작 적도라 있음" data-zh="三人麻将 有赤牌">三人麻雀 赤あり</option>
-        <option value="no_red_3p" data-en="3-player, no red fives" data-ko="3인 마작 적도라 없음" data-zh="三人麻将 无赤牌">三人麻雀 赤なし</option>
-        <option value="transparent_4p" data-en="Transparent mahjong (no red fives)" data-ko="투명패 마작 (적도라 없음)" data-zh="透明牌麻将（无赤牌）">透明牌麻雀（赤なし）</option>
-      </select>
-    </label>
-    <label><span data-en="Length" data-ko="대국 수" data-zh="长度">長さ</span>
-      <select id="cfgMode">
-        <option value="half" data-en="Half game" data-ko="반장전" data-zh="半庄战">半荘</option>
-        <option value="east" data-en="East only" data-ko="동풍전" data-zh="东风战">東風</option>
-        <option value="single" data-en="One round" data-ko="단판전" data-zh="单局战">一局</option>
-      </select>
-    </label>
-    <label><span data-en="Opponent" data-ko="상대" data-zh="对手">相手</span>
-      <select id="cfgAgent"></select>
-    </label>
-    <label><span data-en="Your seat" data-ko="내 자리" data-zh="我的座位">自席</span>
-      <select id="cfgSeat">
-        <option value="random" data-en="Random" data-ko="랜덤" data-zh="随机">ランダム</option>
-        <option value="0" data-en="East" data-ko="동" data-zh="东家">東</option>
-        <option value="1" data-en="South" data-ko="남" data-zh="南家">南</option>
-        <option value="2" data-en="West" data-ko="서" data-zh="西家">西</option>
-        <option value="3" data-en="North" data-ko="북" data-zh="北家">北</option>
-        <option value="none" data-en="None (agents only)" data-ko="없음 (에이전트끼리)" data-zh="无（仅代理对局）">なし（エージェント同士）</option>
-      </select>
-    </label>
-    <label><span data-en="Seed" data-ko="시드" data-zh="随机种子">シード</span>
-      <input id="cfgSeed" type="number" min="0" placeholder="空欄でランダム" data-en-placeholder="Random if empty" data-ko-placeholder="미입력시 랜덤" data-zh-placeholder="留空则随机">
-    </label>
-    <label><span data-en="Name" data-ko="이름" data-zh="名称">名前</span>
-      <input id="cfgName" type="text" value="You">
-    </label>
-    <label class="check">
-      <input id="cfgSave" type="checkbox" checked> <span data-en="Save the record" data-ko="대국 기록 저장" data-zh="保存对局记录">対局記録を保存</span>
-    </label>
-    <button id="startBtn" class="primary" data-en="Start" data-ko="시작" data-zh="开始">開始</button>
-  </section>
-
   <section>
-    <h2 data-en="Settings" data-ko="대국 중 설정" data-zh="对局中设置">対局中の設定</h2>
-    <label class="check server-only">
-      <input id="optHide" type="checkbox" checked> <span data-en="Hide the opponents' hands" data-ko="상대 패 숨기기" data-zh="隐藏他家手牌">相手の手牌を隠す</span>
-    </label>
-    <label class="check server-only">
-      <input id="optNoCalls" type="checkbox"> <span data-en="No calls" data-ko="울기 없음" data-zh="自动跳过鸣牌">鳴きなし</span>
-    </label>
+    <h2 data-en="Settings" data-ko="설정" data-zh="设置">設定</h2>
     <label><span data-en="Move delay" data-ko="진행 딜레이" data-zh="行动间隔">手の間隔</span>
       <input id="optDelay" type="range" min="0" max="1600" step="100" value="700">
       <span id="optDelayValue" class="hint">700ms</span>
@@ -118,7 +135,6 @@
         <option value="zh">简体中文</option>
       </select>
     </label>
-    <button id="endBtn" class="danger server-only" data-en="End the game" data-ko="대국 종료" data-zh="结束对局">対局を終了</button>
   </section>
 
   <section class="server-only">
