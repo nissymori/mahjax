@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import jax
@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from mahjax.ui import mjai
-from mahjax.ui.rules import Rules, rules_for
+from mahjax.ui.rules import NUM_TILE_TYPES, Rules, rules_for
 
 ENV_IDS = ("red_4p", "no_red_4p")
 ROUND_MODE = "east"
@@ -28,6 +28,7 @@ GAMES = (
     ("no_red_4p", 3),
     ("no_red_4p", 2),
     ("red_3p", 8),
+    ("transparent_4p", 0),
 )
 
 COVERAGE = {
@@ -59,6 +60,9 @@ COVERAGE = {
     },
     ("no_red_4p", 2): {"hora", "ankan", "daiminkan", "reach"},
     ("red_3p", 8): {"nukidora", "reach", "hora", "pon", "ankan", "daiminkan", "kakan"},
+    # The opaque copy leaves the hand by a discard, a pon and a chi, also where the glass kind
+    # was legal too: only the log's ``opaque`` tells the two apart.
+    ("transparent_4p", 0): {"dahai:opaque", "pon:opaque", "chi:opaque", "opaque_over_glass", "pon", "chi", "hora"},
 }
 
 
@@ -70,6 +74,7 @@ class Played:
     actions: List[int]
     final: Any
     hora_step: Optional[Tuple[Any, int, Any]]
+    tags: Set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------- driver
@@ -87,16 +92,37 @@ def _choose(rules: Rules, act: Any, state: Any, rng: Any, key: Any) -> int:
     Uniformly random legal play almost never reaches tenpai, so it yields logs
     with no riichi and no win at all -- exactly the events whose encoding spans
     several steps and is worth testing.
+
+    On the transparent table the rule-based player takes glass copies first, so
+    half of the time an opaque call is taken (before a kan) and a choice is
+    turned into its opaque kind.
     """
     legal = rules.legal_actions(state)
     for wanted in (rules.RON, rules.TSUMO, rules.RIICHI, rules.KYUUSHU):
         if wanted is not None and wanted in legal:
             return wanted
+    opaque_calls = [a for a in legal if rules.is_opaque_call(a)]
+    if opaque_calls and rng.random() < 0.5:
+        return opaque_calls[0]
     kans = [a for a in legal if rules.is_kan(a) or a == rules.OPEN_KAN]
     if kans:
         return kans[0]
     action = int(act(state, key))
-    return action if action in legal else int(rng.choice(legal))
+    action = action if action in legal else int(rng.choice(legal))
+    opaque = _opaque_kinds(rules).get(action)
+    if opaque in legal and rng.random() < 0.5:
+        return opaque
+    return action
+
+
+def _opaque_kinds(rules: Rules) -> Dict[int, int]:
+    """The transparent table: an action that takes glass copies -> its kind that takes the opaque one."""
+    if rules.OPAQUE_BASE is None:
+        return {}
+    plain = [rules.PON] + [a for a, _, red in rules.chi_actions if not red and not rules.is_opaque_call(a)]
+    kinds = {t: rules.OPAQUE_BASE + t for t in range(NUM_TILE_TYPES)}
+    kinds.update(zip(plain, rules.opaque_calls))
+    return kinds
 
 
 def _is_kyuushu(rules: Rules, action: int) -> bool:
@@ -122,12 +148,16 @@ def _play(env_id: str, seed: int) -> Played:
     events += mjai.start_kyoku_events(rules, state)
     actions: List[int] = []
     hora_step: Optional[Tuple[Any, int, Any]] = None
+    glass_kind = {opaque: glass for glass, opaque in _opaque_kinds(rules).items()}
+    tags: Set[str] = set()
 
     for step in range(MAX_STEPS):
         if bool(state.terminated):
             break
         pre = state
         action = _choose(rules, act, pre, rng, jax.random.fold_in(root, 10_000 + step))
+        if glass_kind.get(action) in rules.legal_actions(pre):
+            tags.add("opaque_over_glass")
         state = jax.device_get(
             step_fn(pre, jnp.int32(action), jax.random.fold_in(root, step + 1))
         )
@@ -151,6 +181,7 @@ def _play(env_id: str, seed: int) -> Played:
         actions=actions,
         final=state,
         hora_step=hora_step,
+        tags=tags,
     )
 
 
@@ -181,6 +212,8 @@ def _situations(played: Played) -> Set[str]:
     """What a game actually contained, as flat tags."""
     found: Set[str] = {event["type"] for event in played.events}
     found |= {f"ryukyoku:{e['reason']}" for e in played.events if e["type"] == "ryukyoku"}
+    found |= {f"{e['type']}:opaque" for e in played.events if e.get("opaque")}
+    found |= played.tags
     horas = 0
     for event in played.events:
         if event["type"] == "hora":
