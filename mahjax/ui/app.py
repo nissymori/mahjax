@@ -182,7 +182,10 @@ def _register_games(app: FastAPI, sessions: _Sessions) -> None:
             save_record=req.save_record,
         )
         with sessions.lock:
-            match = Match(config, agent, on_game_over=record_mod.save_match)
+            try:
+                match = Match(config, agent, on_game_over=record_mod.save_match)
+            except (ImportError, OSError) as err:  # an agent that loads weights (PPO) could not
+                raise HTTPException(status_code=503, detail=str(err)) from err
             if human_seat is None:
                 match.play_out()
                 return {

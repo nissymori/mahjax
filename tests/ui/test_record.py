@@ -41,7 +41,8 @@ def _replay_of(registry: AgentRegistry, env_id: str) -> Replay:
 
 
 def _self_play(registry: AgentRegistry, env_id: str, seed: int) -> Match:
-    """An east game of the default agent, played once per module and shared."""
+    """An east game of the rule-based agent, played once per module and shared. Not the default: with Flax
+    installed, the default of red_4p is PPO, which downloads its weights."""
     if (env_id, seed) not in _GAMES:
         config = MatchConfig(
             env_id=env_id,
@@ -50,7 +51,7 @@ def _self_play(registry: AgentRegistry, env_id: str, seed: int) -> Match:
             human_seat=None,
             save_record=False,
         )
-        match = Match(config, registry.default_for(env_id))
+        match = Match(config, registry.get("rule_based"))
         match.play_out()
         _GAMES[(env_id, seed)] = match
     return _GAMES[(env_id, seed)]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 
 import pytest
@@ -19,7 +20,8 @@ def registry() -> AgentRegistry:
 
 def _match(registry: AgentRegistry, **kwargs) -> Match:
     config = MatchConfig(save_record=False, **kwargs)
-    agent = registry.default_for(config.env_id)
+    # Not the default: with Flax installed, the default of red_4p is PPO, which downloads its weights.
+    agent = registry.get("rule_based")
     return Match(config, agent)
 
 
@@ -197,3 +199,22 @@ def test_illegal_action_is_refused(registry: AgentRegistry) -> None:
     if int(match.state.current_player) == 0 and match.result is None:
         with pytest.raises(ValueError):
             match.act(illegal)
+
+
+@pytest.mark.parametrize("with_flax", [False, True])
+def test_ppo_is_offered_for_red_4p_only(monkeypatch, with_flax: bool) -> None:
+    """PPO is the default of red_4p when Flax is installed, else Rule-based is."""
+    from mahjax.ui.agents import ENV_IDS as ALL_ENV_IDS
+
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *args: (object() if with_flax else None) if name == "flax" else find_spec(name, *args),
+    )
+    registry = AgentRegistry()
+    for env_id in ALL_ENV_IDS:
+        offered = [agent.agent_id for agent in registry.for_env(env_id)]
+        assert ("ppo" in offered) == (env_id == "red_4p")
+        default = "ppo" if with_flax and env_id == "red_4p" else "rule_based"
+        assert registry.default_for(env_id).agent_id == default, env_id

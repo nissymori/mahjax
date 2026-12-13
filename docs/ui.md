@@ -23,7 +23,7 @@ The menu's **新規対局** section sets up a game:
 
 - **Rules:** 赤あり (`red_4p`), 赤なし (`no_red_4p`), 三人麻雀 赤あり (`red_3p`), 三人麻雀 赤なし (`no_red_3p`) or 透明牌麻雀（赤なし） (`transparent_4p`).
 - **Length:** half (半荘), east (東風), or a single round (一局).
-- **Opponent:** any registered agent for those rules.
+- **Opponent:** any registered agent for those rules. For 赤あり (`red_4p`) that includes **PPO**, the agent of [`examples/ppo`](https://github.com/nissymori/mahjax/tree/main/examples/ppo). It needs Flax (`pip install flax`), and the first game downloads its weights (22 MB). With Flax installed, PPO is the default opponent of 赤あり; without Flax, Rule-based is.
 - **Seat:**
   - a fixed or random seat for you (three players have no north seat);
   - none, which plays the agents against each other and saves the game.

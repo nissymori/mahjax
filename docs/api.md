@@ -254,7 +254,7 @@ State equivalence (asserted by the auto/confirm comparison tests in `tests/mahjo
 
 Mahjong reward is sparse: it lands on the steps that end a round (RON / TSUMO / 流局). Under `auto`, that reward vector is **carried on the same step that produces the next round's observation**. This is the simplest interface for turn-based MARL because each `env.step` corresponds to exactly one logical decision and exactly one reward delivery.
 
-Note that turn-based mahjong is not a synchronous MARL game: only `current_player` acts at each step. The reward, however, is a 4-player vector — a player whose seat is not `current_player` may still receive a non-zero reward (for example, the discarder of a winning tile). The GAE has to account for "I received reward while I was not on turn." The standard trick used by the PPO example in `examples/ppo_with_reg.py` (and by NashPG / Pgx-style turn-based RL in general) is a **per-player reward accumulator**.
+Note that turn-based mahjong is not a synchronous MARL game: only `current_player` acts at each step. The reward, however, is a 4-player vector — a player whose seat is not `current_player` may still receive a non-zero reward (for example, the discarder of a winning tile). The GAE has to account for "I received reward while I was not on turn." The standard trick used by the PPO example (the function `gae` in `examples/ppo/ppo.py`) and by NashPG / Pgx-style turn-based RL in general is a **per-player reward accumulator**.
 
 #### GAE for turn-based MARL with per-player reward accumulators
 
@@ -304,3 +304,26 @@ With `confirm` instead, the rewarded step (RON) is followed by four DUMMY steps 
 - Round-end packet replay against external logs (e.g. mjai / mjlog) where every seat is expected to observe the round-end state.
 
 For everything else, use `auto`.
+
+## Trained agents (`make_baseline_model`)
+
+`mahjax.make_baseline_model(model_id)` loads a trained agent, as `pgx.make_baseline_model` does in Pgx. It needs Flax (`pip install flax`). The first call downloads the weights from [Hugging Face](https://huggingface.co/nissymorimori/mahjax-baselines) into `~/.cache/mahjax` (or into `download_dir`), and every call checks their SHA-256.
+
+| Model id | Env | Agent |
+|---|---|---|
+| `red_4p_ppo_v0` | `red_4p` | PPO in self-play from random weights, for East-South games with Tenhou's placement points: [`examples/ppo`](https://github.com/nissymori/mahjax/tree/main/examples/ppo) |
+
+```python
+import jax
+import jax.numpy as jnp
+import mahjax
+
+env = mahjax.make("red_4p")
+model = jax.jit(mahjax.make_baseline_model("red_4p_ppo_v0"))
+
+state = env.init(jax.random.PRNGKey(0))
+logits, value = model(env.observe(state))
+action = jnp.where(state.legal_action_mask, logits, -jnp.inf).argmax()
+```
+
+`logits` are over all actions: mask them with `state.legal_action_mask`. `value` is what the player to move can expect to get from now to the end of the game, with the placement points, in hundreds of points (the unit of `state.rewards`). For a batch, use `jax.vmap(model)`. The network runs in float32.

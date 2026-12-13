@@ -1,4 +1,5 @@
 from mahjax._src.types import Array, PRNGKey
+from mahjax.baselines import BaselineModelId, make_baseline_model
 from mahjax.common.action import Action
 from mahjax.common.config import GameConfig
 from mahjax.common.hand import Hand
@@ -40,4 +41,7 @@ __all__ = [
     "Meld",
     "Yaku",
     "rule_based_player",
+    # trained agents
+    "BaselineModelId",
+    "make_baseline_model",
 ]

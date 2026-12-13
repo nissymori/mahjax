@@ -90,7 +90,7 @@ max-complexity = 18
 
 [tool.ruff.lint.isort]
 # The examples import their sibling scripts by name; these sort after mahjax.
-known-local-folder = ["bc", "common", "utils", "networks"]
+known-local-folder = ["feature", "network"]
 
 [tool.mypy]
 python_version = "3.11"
