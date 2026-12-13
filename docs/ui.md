@@ -6,7 +6,7 @@ MahJax ships a browser UI with a FastAPI backend and a plain JS frontend (no bui
 - save games and replay them;
 - play back states from Python with `mahjax.ui.show`, in a notebook or as one HTML file, with no server.
 
-It covers both tables: four players (`red_4p`, `no_red_4p`) and three (`red_3p`, `no_red_3p`). At three players the seat across stays empty, and the norths each player sets aside lie beyond their melds.
+It covers every table: four players (`red_4p`, `no_red_4p`), three (`red_3p`, `no_red_3p`) and the transparent table (`transparent_4p`). At three players the seat across stays empty, and the norths each player sets aside lie beyond their melds. On the transparent table the transparent tiles have a clear body, and the hands of the others show their transparent tiles face up and only their opaque tiles as backs.
 
 ## Quickstart
 
@@ -21,7 +21,7 @@ Open http://localhost:8000 and start a game from the menu (☰).
 
 The menu's **新規対局** section sets up a game:
 
-- **Rules:** 赤あり (`red_4p`), 赤なし (`no_red_4p`), 三人麻雀 赤あり (`red_3p`) or 三人麻雀 赤なし (`no_red_3p`).
+- **Rules:** 赤あり (`red_4p`), 赤なし (`no_red_4p`), 三人麻雀 赤あり (`red_3p`), 三人麻雀 赤なし (`no_red_3p`) or 透明牌麻雀（赤なし） (`transparent_4p`).
 - **Length:** half (半荘), east (東風), or a single round (一局).
 - **Opponent:** any registered agent for those rules.
 - **Seat:**
@@ -32,9 +32,11 @@ The menu's **新規対局** section sets up a game:
 
 The board offers only legal actions, so every move you make is valid. Calls, riichi and wins appear as buttons next to your hand. Seats are labelled by their index in the env, Player 0 to Player 3.
 
+On the transparent table a click on a transparent or an opaque tile discards that kind, and the pon and chi with the opaque copy have their own buttons. The center shows the tiles in the rivers out of 70 (河 N/70).
+
 These settings change during a game:
 
-- hide the opponents' hands;
+- hide the opponents' hands (on the transparent table only their opaque tiles);
 - **no calls**: pass every call offer automatically, but still offer ron;
 - the delay between agent moves;
 - the language: 日本語, English, 한국어 or 简体中文. English also switches to tiles with English labels.

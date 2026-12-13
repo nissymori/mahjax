@@ -1,4 +1,4 @@
-"""The observation of the Washizu game: the 4-player observation and what the glass shows.
+"""The observation of the transparent table: the 4-player observation and what the glass shows.
 
 Every key of ``mahjax.mahjong_4p.observation._observe`` is here with its meaning, computed
 with the opaque discards folded into the discards of their types (``glass.merge_kinds``), so that

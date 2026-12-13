@@ -318,7 +318,7 @@ _ACTION_LABELS = {
     "pass": ("パス", "Pass", "스킵", "跳过"),
 }
 _OPTION_ORDER = ("ron", "tsumo", "riichi", "kita", "kan", "pon", "chi", "kyuushu", "pass")
-#: Washizu: the label of a pon or chi that takes the opaque copy from the hand.
+#: The transparent table: the label of a pon or chi that takes the opaque copy from the hand.
 _OPAQUE_SUFFIX = ("（不透明）", " (opaque)", "(불투명)", "（不透明）")
 _TILE_NAMES_EN: Tuple[str, ...] = _TILE_NAMES[:27] + ("East", "South", "West", "North", "White", "Green", "Red")
 _TILE_NAMES_KO: Tuple[str, ...] = _TILE_NAMES[:27] + ("동", "남", "서", "북", "백", "발", "중")
@@ -336,7 +336,7 @@ def _is_added_kan(state: Any, seat: int, tile_type_: int) -> bool:
 
 def _option(rules: Rules, state: Any, seat: int, action: int) -> Dict[str, Any]:
     option = _option_base(rules, state, seat, action)
-    if rules.is_washizu and option["tiles"] is not None and option["kind"] in ("pon", "chi", "kan"):
+    if rules.is_transparent and option["tiles"] is not None and option["kind"] in ("pon", "chi", "kan"):
         # The plain and the opaque kind of a call show the same tiles; ``tilesGlass`` tells them apart.
         option["tilesGlass"] = rules.call_glass(state, seat, action, option["tiles"])
     return option
@@ -355,7 +355,7 @@ def _option_base(rules: Rules, state: Any, seat: int, action: int) -> Dict[str, 
         if action == choice:
             return _choice(action, kind, None, *_ACTION_LABELS[kind])
     if rules.is_opaque_call(action):
-        # Washizu: the pon or chi that takes the opaque copy from the hand, not a glass one.
+        # The transparent table: the pon or chi that takes the opaque copy from the hand, not a glass one.
         kind = "pon" if rules.is_pon(action) else "chi"
         tiles = rules.pon_tiles(action, target) if kind == "pon" else rules.chi_tiles(action, target)
         labels = [f"{label}{suffix}" for label, suffix in zip(_ACTION_LABELS[kind], _OPAQUE_SUFFIX)]
@@ -458,7 +458,7 @@ def describe_action(rules: Rules, pre_state: Any, action: int) -> Dict[str, Any]
     rs = pre_state.round_state
     if rules.is_discard(action):
         entry = {"seat": seat, "kind": "discard", "tiles": [rules.discard_tile(action)]}
-        if rules.is_washizu:
+        if rules.is_transparent:
             entry["opaque"] = rules.is_opaque_discard(action)
         return entry
     if action == rules.TSUMOGIRI:
@@ -520,13 +520,13 @@ def _seat_view(
             for d in rules.river(state, seat)
         ],
     }
-    if rules.is_washizu:
+    if rules.is_transparent:
         _add_glass(rules, state, seat, reveal, view)
     return view
 
 
 def _add_glass(rules: Rules, state: Any, seat: int, reveal: bool, view: Dict[str, Any]) -> None:
-    """The Washizu table: everyone sees the glass tiles, in every hand.
+    """The transparent table: everyone sees the glass tiles, in every hand.
 
     A revealed hand gets ``handGlass`` beside ``hand`` (the glass copies of a type before its
     opaque one) and ``drawnGlass``. A hidden hand gets the glass tiles it holds, ``glassTiles``,
@@ -584,7 +584,7 @@ def build_view(
         "dora": [int(t) if int(t) >= 0 else None for t in indicators],
         "uraDora": ura,
     }
-    if rules.is_washizu:
+    if rules.is_transparent:
         # The indicators came from the hole too; whether each is glass. The round ends when the
         # rivers hold 70 tiles, which is when ``remaining`` (the draws left) reaches 0.
         round_view["doraGlass"] = rules.dora_glass(state)
@@ -608,7 +608,7 @@ def build_view(
         or bool(result is not None and result.get("gameOver")),
         "step": step,
     }
-    if rules.is_washizu:
+    if rules.is_transparent:
         # The discard of the opaque copy of tile t is this id + t. The other tables do not get the key.
         view["opaqueBase"] = rules.OPAQUE_BASE
     return view
@@ -704,15 +704,15 @@ def build_win(
     hand, hand_glass = rules.hand_kinds(pre_state, seat)
     winning_glass = True
     if not is_ron:
-        # The drawn tile leaves the row; on the Washizu table the copy of its own kind.
+        # The drawn tile leaves the row; on the transparent table the copy of its own kind.
         winning_glass = rules.drawn_is_glass(pre_state)
         at = max(i for i, (t, g) in enumerate(zip(hand, hand_glass)) if t == winning_tile and g == winning_glass)
         del hand[at], hand_glass[at]
-    elif rules.is_washizu:
+    elif rules.is_transparent:
         river = rules.river(pre_state, int(rs.last_player))
         winning_glass = not (river and river[-1]["opaque"])
     glass_view: Dict[str, Any] = {}
-    if rules.is_washizu:
+    if rules.is_transparent:
         glass_view = {
             "handGlass": hand_glass,
             "winningGlass": winning_glass,

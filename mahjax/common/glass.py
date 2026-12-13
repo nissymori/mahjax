@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Glass tiles (鷲巣麻雀, the Washizu table, ``mahjax.washizu_4p``).
+"""Glass tiles (the transparent table, ``mahjax.transparent_4p``).
 
 Of the four copies of each tile type, three are glass and one is opaque. Every player sees a
 glass tile wherever it is, in a hand too; an opaque tile in a hand only its holder sees. The
@@ -31,7 +31,7 @@ five more fields:
                                   copy of its type j (a chi: its lowest type + j; a pon or a kan: j = 0)
 
 THE KIND THAT LEAVES A HAND. When a hand holds both kinds of a type, the action says which kind
-leaves it (``opaque_first``, from ``mahjax.washizu_4p.logic``): a discard from the hand (a
+leaves it (``opaque_first``, from ``mahjax.transparent_4p.logic``): a discard from the hand (a
 discard of type t, or DISCARD_OPAQUE + t), a pon (PON, or PON_OPAQUE), a chi (CHI_*, or
 CHI_*_OPAQUE: the opaque copy of each of its two hand types that the hand holds). TSUMOGIRI
 discards the drawn tile, of whichever kind. A kan takes every copy of the type in the hand.

@@ -119,8 +119,8 @@ def _apply_red_five_config(deck: Array, game_config: Optional[GameConfig] = None
 
 def _kan_moves_haitei(constants: Any) -> bool:
     """Whether a kan (or a kita) moves the haitei line up by one (王牌繰り): a static Python bool.
-    True on every table but the Washizu one, which has no dead wall to keep at 14 tiles: its
-    round ends after the 70th draw from the wall, whatever the kans (``mahjax.washizu_4p``)."""
+    True on every table but the transparent one, which has no dead wall to keep at 14 tiles: its
+    round ends after the 70th draw from the wall, whatever the kans (``mahjax.transparent_4p``)."""
     return bool(getattr(constants, "KAN_MOVES_HAITEI", True))
 
 
@@ -1172,7 +1172,7 @@ def _draw_rinshan(state: State, game_config: Optional[GameConfig] = None):
     kan_dora_pre_flipped = state.round_state.n_kan_doras.astype(jnp.int32) > n_kan.astype(
         jnp.int32
     )
-    # The haitei line moves with the kan, except on a table without a dead wall (Washizu).
+    # The haitei line moves with the kan, except on a table without a dead wall (the transparent table).
     haitei_step = 1 if _kan_moves_haitei(state.constants) else 0
 
     def _after_open_or_added_kan(s: State) -> State:
@@ -1288,7 +1288,7 @@ def _kan(state: State, action, game_config: Optional[GameConfig] = None):
     )
     # 暗槓のみ実際の卓と同様に槓ドラが即開示される。嶺上牌はまだ引かない（``_draw_rinshan``）。
     is_closed_kan = (~is_open_kan) & (~is_added_kan)
-    haitei_step = 1 if _kan_moves_haitei(state.constants) else 0  # 0: no dead wall (Washizu)
+    haitei_step = 1 if _kan_moves_haitei(state.constants) else 0  # 0: no dead wall (the transparent table)
     state = jax.lax.cond(
         is_closed_kan,
         lambda s: _replace_state(

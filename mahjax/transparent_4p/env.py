@@ -21,8 +21,8 @@ from . import config, logic, observation
 from .state import State as _State
 
 
-class MahjongWashizu(MahjongEnv):
-    """Washizu mahjong (鷲巣麻雀): the shared env at the Washizu table (``mahjax.washizu_4p``).
+class MahjongTransparent(MahjongEnv):
+    """The shared env at the transparent table (``mahjax.transparent_4p``).
 
     The preset is Tenhou's rules without red fives; another ``game_config`` must also have no red
     fives, as the glass tiles are tracked per tile type."""
@@ -30,15 +30,15 @@ class MahjongWashizu(MahjongEnv):
     State: ClassVar[type[Any]] = _State
     observation: ClassVar[ModuleType] = observation
     logic: ClassVar[ModuleType] = logic  # the opaque kinds
-    RED = config.WASHIZU
-    NO_RED = config.WASHIZU
-    ID_SUFFIX = "washizu"
+    RED = config.TRANSPARENT
+    NO_RED = config.TRANSPARENT
+    ID_SUFFIX = "transparent_4p"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.game_config.use_red_fives:
-            raise ValueError("the Washizu table has no red fives: pass a game_config with use_red_fives=False")
+            raise ValueError("the transparent table has no red fives: pass a game_config with use_red_fives=False")
 
     @property
     def id(self) -> str:  # type: ignore[override]
-        return "washizu"
+        return "transparent_4p"

@@ -1,4 +1,4 @@
-"""The state of the Washizu game: the 4-player state (``mahjax.mahjong_4p.state``) and the glass
+"""The state of the transparent table: the 4-player state (``mahjax.mahjong_4p.state``) and the glass
 tiles (``mahjax.common.glass``): five more fields, at the end of their classes."""
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ class EnvState:
 
     @property
     def env_id(self) -> str:
-        return "washizu"
+        return "transparent_4p"
 
 
 State = EnvState

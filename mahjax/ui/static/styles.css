@@ -258,7 +258,7 @@ img.tile {
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35);
 }
 
-/* The Washizu table (鷲巣麻雀): a glass tile. Its face shows through a pale blue, clear
+/* The transparent table: a glass tile. Its face shows through a pale blue, clear
    body, so that it reads apart from the opaque tiles at a glance, wherever it lies:
    in a hand (anyone's), a river, a meld or among the indicators. */
 img.tile.glass {
@@ -478,7 +478,7 @@ img.tile.glass {
   box-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.6) rgba(0, 0, 0, 0.2);
   cursor: pointer;
 }
-/* Washizu: the opaque kind of a call names itself beside its tiles. */
+/* The transparent table: the opaque kind of a call names itself beside its tiles. */
 .actions .choice-label {
   align-self: center;
   margin-left: calc(var(--u) * 0.4);

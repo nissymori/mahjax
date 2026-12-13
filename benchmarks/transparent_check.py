@@ -1,6 +1,7 @@
-"""Random games on the Washizu table (``mahjax.washizu_4p``), with the invariants of the glass checked at every step.
+"""Random games on the transparent table (``mahjax.transparent_4p``), with the invariants of the glass checked at
+every step.
 
-    python -I benchmarks/washizu_check.py [--src TREE] [--round-mode single] [--round-end auto]
+    python -I benchmarks/transparent_check.py [--src TREE] [--round-mode single] [--round-end auto]
         [--batch 128] [--steps 2000] [--seeds 0,1]
 
 Each step, every game plays a random legal action. Calls, kans and the opaque kinds are made more likely and wins less
@@ -57,9 +58,9 @@ def main():  # noqa: C901
     import mahjax
     from mahjax.common.meld import Meld
     from mahjax.common.tile import River, Tile
-    from mahjax.washizu_4p import constants as C
-    from mahjax.washizu_4p.action import Action
-    from mahjax.washizu_4p.logic import to_shared_action
+    from mahjax.transparent_4p import constants as C
+    from mahjax.transparent_4p.action import Action
+    from mahjax.transparent_4p.logic import to_shared_action
 
     if os.path.dirname(os.path.abspath(mahjax.__file__)) != os.path.join(src, "mahjax"):
         sys.exit(f"mahjax was imported from {mahjax.__file__}, not from {src}; run with python -I")
@@ -70,7 +71,7 @@ def main():  # noqa: C901
     CALLS = [Action.PON, Action.PON_RED, Action.OPEN_KAN] + list(range(Action.CHI_L, Action.CHI_R_RED + 1))
     CALLS += [Action.PON_OPAQUE, Action.CHI_L_OPAQUE, Action.CHI_M_OPAQUE, Action.CHI_R_OPAQUE]
     CALLS = jnp.array(CALLS)
-    env = mahjax.make("washizu", round_mode=args.round_mode, round_end=args.round_end)
+    env = mahjax.make("transparent_4p", round_mode=args.round_mode, round_end=args.round_end)
     single = args.round_mode == "single"
 
     def ttype(x):
@@ -248,13 +249,13 @@ def main():  # noqa: C901
                 total_fail[k] += int(np.asarray(fails[k]).sum())
             for k in EVENTS:
                 total_events[k] += int(np.asarray(counts[k]).sum())
-    print(f"washizu {args.round_mode} {args.round_end}: {args.steps} steps of {batch} games, seeds {args.seeds}, "
-          f"{time.time() - t0:.0f}s (mahjax from {mahjax.__file__})")
+    print(f"transparent_4p {args.round_mode} {args.round_end}: {args.steps} steps of {batch} games, "
+          f"seeds {args.seeds}, {time.time() - t0:.0f}s (mahjax from {mahjax.__file__})")
     print("events (states): " + ", ".join(f"{k} {v}" for k, v in total_events.items()))
     bad = {k: v for k, v in total_fail.items() if v}
     for k in CHECKS:
         print(f"  {k:12s} {'FAILED in ' + str(total_fail[k]) + ' states' if total_fail[k] else 'ok'}")
-    print("WASHIZU CHECK " + ("FAILED" if bad else "OK"))
+    print("TRANSPARENT CHECK " + ("FAILED" if bad else "OK"))
     sys.exit(1 if bad else 0)
 
 
