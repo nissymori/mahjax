@@ -149,7 +149,7 @@ Currently, MahJax supports the following rules:
 | No-Red Mahjong (3-player) | `no_red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) with `NO_RED` |
 | Red Mahjong (3-player) | `red_3p` | ✅ | [mahjong_3p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_3p) |
 | Transparent Mahjong | `transparent_4p` | ✅ | [transparent_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/transparent_4p) |
-| Configurable Rules | - | ✅ | `GameConfig` of [mahjong_4p](https://github.com/nissymori/mahjax/tree/main/mahjax/mahjong_4p): see [Configurable Rules](https://nissymori.github.io/mahjax/rule/#configurable-rules) |
+| Configurable Rules | - | ✅ | `GameConfig`: see [Configurable Rules](https://nissymori.github.io/mahjax/rule/#configurable-rules) |
 
 `red_4p` implements standard 4-player riichi mahjong with red fives.
 Its rules follow [Tenhou](https://tenhou.net/), one of the most widely used online mahjong platforms in Japan.
@@ -158,7 +158,7 @@ For the detailed rules, see [Tenhou's manual](https://tenhou.net/man/) (in Japan
 `no_red_4p` is `red_4p` with the `NO_RED` rule preset: no red fives, no double ron, no pao and no special abortive draws (`特殊流局`).
 It runs on the same engine and has the same observation and action space as `red_4p`.
 
-The rules of the 4-player game are a `GameConfig`: red fives, dora, double ron, pao, how a riichi or a hand is scored, the uma, when the game ends, and more.
+The rules of the 4-player and the 3-player games are a `GameConfig`: red fives, dora, double ron, pao, how a riichi or a hand is scored, the uma, when the game ends, and more.
 Pass your own as `game_config` to play the same engine, with the same observation and action space, under other rules. See [Configurable Rules](https://nissymori.github.io/mahjax/rule/#configurable-rules).
 
 `red_3p` is 3-player riichi mahjong (三人麻雀) with red fives, following Tenhou's 3-player rules: no 2m–8m, no chi, and norths set aside as dora (北抜き).

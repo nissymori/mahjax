@@ -54,7 +54,7 @@ These environments typically feature fast-paced play and high average hand value
 
 ## Configurable Rules
 
-The 4-player game takes its rules from a `GameConfig` (`mahjax.common.config`). The default is Tenhou's, `mahjax.RED`; `no_red_4p` plays `mahjax.NO_RED`.
+The 4-player and the 3-player games take their rules from a `GameConfig` (`mahjax.common.config`). The defaults are Tenhou's: `mahjax.RED` and `mahjax.NO_RED` for `red_4p` and `no_red_4p`, and `RED` and `NO_RED` of `mahjax.mahjong_3p.config` for `red_3p` and `no_red_3p`.
 Change any rule with `dataclasses.replace`, or build a `GameConfig` from a config file:
 
 ```python
@@ -101,6 +101,8 @@ The rules are plain Python values, fixed when the env is compiled. A value of th
 | The dealer who is top at the last round may stop (アガリやめ) | `enable_agari_yame` | yes |
 | Extra rounds when nobody has the return points (西入) | `enable_extra_rounds` | yes |
 | Riichi sticks left at the end go to the top; otherwise nobody gets them (供託) | `leftover_sticks_to_top` | yes |
+
+At three players the uma has three places and `uki_uma` four rows, and 筋喰い替え does not come up (no chi). Left at `None`, `starting_points`, `return_points` and `riichi_min_live_draws` take the table's: 25,000, 30,000 and 4 at four players, 35,000, 40,000 and 3 at three.
 
 Under pao, a closed kan counts among the dragon or wind sets shown, and a closed kan that completes them makes nobody liable.
 Tied players who share the uma take each their share rounded down to 100 points, and the one who sat nearest the first dealer the rest.

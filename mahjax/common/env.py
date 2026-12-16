@@ -73,6 +73,14 @@ class MahjongEnv(Env):
         self.round_limit = jnp.int8(num_players - 1 if round_mode == "east" else 2 * num_players - 1)
         self.game_config = self.RED if game_config is None else game_config
         uma = self.game_config.uma
+        if uma is not None and len(uma) != num_players:
+            raise ValueError(f"GameConfig.uma has a place for each of the {num_players} players, got {uma}")
+        uki_uma = self.game_config.uki_uma
+        if uki_uma is not None and (len(uki_uma) != num_players + 1 or any(len(row) != num_players for row in uki_uma)):
+            raise ValueError(
+                f"GameConfig.uki_uma has a row for each number of players at the return points or more, "
+                f"0 to {num_players}, and each row a place for each of the {num_players} players; got {uki_uma}"
+            )
         if order_points is None:
             # The rule's 順位点, in points; none by default.
             order_points = [0] * num_players if uma is None else [points // 100 for points in uma]

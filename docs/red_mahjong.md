@@ -24,7 +24,7 @@ env = Mahjong4p(
 
 `red_4p` is the full red-five riichi mahjong environment in MahJax. It is the environment intended to track modern online riichi mahjong more closely.
 
-This implementation follows **Tenhou** as closely as practical.
+Its rules are those of **Tenhou**.
 
 ## Rules
 
