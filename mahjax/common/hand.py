@@ -199,9 +199,10 @@ class Hand:
         hand_34 = Hand.to_34(hand)
         if hand.shape[0] != Tile.NUM_TILE_TYPE_WITH_RED:
             return hand_34[tile_type] == 4
+        # A five is three black and the red one, or four black where the wall has no red fives.
         return jax.lax.select(
             Tile.is_tile_type_five(tile_type),
-            (hand[tile_type] == 3) & (hand[Tile.to_red(tile_type)] == 1),
+            ((hand[tile_type] == 3) & (hand[Tile.to_red(tile_type)] == 1)) | (hand[tile_type] == 4),
             hand[tile_type] == 4,
         )
 
@@ -414,7 +415,7 @@ class Hand:
         if hand.shape[0] != Tile.NUM_TILE_TYPE_WITH_RED:
             return Hand.sub(hand, tile_type, 4)
         return jax.lax.cond(
-            Tile.is_tile_type_five(tile_type),
+            Hand.has_red_of(hand, tile_type),
             lambda: Hand.sub(Hand.sub(hand, Tile.to_red(tile_type)), tile_type, 3),
             lambda: Hand.sub(hand, tile_type, 4),
         )
