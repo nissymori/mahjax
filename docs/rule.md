@@ -110,7 +110,7 @@ Tied players who share the uma take each their share rounded down to 100 points,
 Not configurable yet:
 
 - After riichi, a closed kan is allowed when it leaves the waits as they were. Some rule books also ask that it keep the sets of the hand.
-- A tenpai player always shows the hand at an exhaustive draw: no noten declaration.
+- A tenpai player always shows the hand at an exhaustive draw, as on Tenhou: no noten declaration.
 - No 人和, and no ron on a closed kan for thirteen orphans.
 
 ### Presets
