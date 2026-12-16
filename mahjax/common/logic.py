@@ -248,6 +248,7 @@ def _yaku_lookahead(
     ron_dora_indicators: Optional[Array] = None,
     ron_ura_dora_indicators: Optional[Array] = None,
     use_red_fives: ArrayLike = jnp.bool_(True),
+    double_wind_pair_fu: ArrayLike = 4,
 ) -> Tuple[Array, Array, Array]:
     """
     Judge every player's RON on ``tile`` and TSUMO on ``next_tile``, for the cached
@@ -274,7 +275,7 @@ def _yaku_lookahead(
 
     def f(hand, player, is_ron):
         rs = jax.lax.cond(is_ron, lambda: ron_state, lambda: tsumo_state)
-        return Yaku.judge(hand, is_ron, player, rs, use_red_fives=use_red_fives)
+        return Yaku.judge(hand, is_ron, player, rs, use_red_fives=use_red_fives, double_wind_pair_fu=double_wind_pair_fu)
 
     yaku, fan, fu = jax.vmap(f)(hand_b, player_idx, is_ron_b)
     has_yaku = yaku.reshape(num_players, 2, -1).any(axis=-1)
@@ -304,7 +305,11 @@ def _init(state_cls: type[Any], rng: PRNGKey, game_config: Optional[GameConfig] 
     ``step``. Dealer and wall draw from independent subkeys, so the dealer is
     not a deterministic function of the wall.
     """
+    config = _resolve_game_config(game_config)
     num_players = state_cls.constants.NUM_PLAYERS
+    starting_points = config.starting_points
+    if starting_points is None:
+        starting_points = state_cls.constants.STARTING_POINTS
     dealer_key, wall_key = jax.random.split(rng)
     dealer = jnp.int8(jax.random.randint(dealer_key, (), 0, num_players))
     state = _make_state(
@@ -313,6 +318,7 @@ def _init(state_cls: type[Any], rng: PRNGKey, game_config: Optional[GameConfig] 
         dealer=dealer,
         init_wind=_calc_wind(dealer, num_players),
         seat_wind=_calc_wind(dealer, num_players),
+        score=jnp.full((num_players,), starting_points // 100, dtype=jnp.int32),
     )
     return _init_for_next_round(wall_key, state, game_config)
 
@@ -384,6 +390,7 @@ def _init_for_next_round_from_prepared(
         c_p,
         eval_state,
         use_red_fives=_resolve_game_config(game_config).use_red_fives,
+        double_wind_pair_fu=_resolve_game_config(game_config).double_wind_pair_fu,
     )
     hand_with_red = state.players.hand_with_red.at[c_p].set(Hand.add(state.players.hand_with_red[c_p], new_tile))
     # The mask reads ``can_win``, which is only written below.
@@ -568,7 +575,7 @@ def _advance_to_next_decision(
     )
     state = jax.lax.cond(
         state.round_state.is_abortive_draw_normal & (state.round_state.dummy_count == 0) & ~state.terminated,
-        lambda: _abortive_draw_normal(state),
+        lambda: _abortive_draw_normal(state, game_config),
         lambda: state,
     )
     # ``state.replace`` rather than ``_replace_state``: only the env-level mask is
@@ -683,9 +690,15 @@ def _mask_after_draw(
     # mjai 互換エンジン（libriichi / riichienv）は全てそれをチョンボにする。
     if live_draws_left is None:
         live_draws_left = state.round_state.next_deck_ix - _live_wall_end_ix(state)
-    no_next_draw = live_draws_left < state.constants.MIN_LIVE_DRAWS_FOR_RIICHI
-    # 供託を払えない持ち点 1000 点未満も立直不可（score は 100 点単位）。
-    cannot_afford_stick = state.round_state.score[c_p] < state.constants.RIICHI_BET_SCORE
+    min_live_draws = config.riichi_min_live_draws
+    if min_live_draws is None:
+        min_live_draws = state.constants.MIN_LIVE_DRAWS_FOR_RIICHI
+    no_next_draw = live_draws_left < min_live_draws
+    # 供託を払えない持ち点 1000 点未満も立直不可（score は 100 点単位）。``riichi_needs_1000`` が
+    # False のルール（トビのない卓）では持ち点によらず立直できる。
+    cannot_afford_stick = FALSE
+    if config.riichi_needs_1000:
+        cannot_afford_stick = state.round_state.score[c_p] < state.constants.RIICHI_BET_SCORE
     can_riichi = jnp.where(
         state.players.riichi[c_p]
         | ~state.players.is_hand_concealed[c_p]
@@ -784,7 +797,7 @@ def _discard(
     state = _set_player_hand(state, c_p, hand_with_red_row)
     next_tile = state.round_state.deck[state.round_state.next_deck_ix]
     has_yaku, fan, fu = _yaku_lookahead(
-        state, tile, next_tile, use_red_fives=config.use_red_fives
+        state, tile, next_tile, use_red_fives=config.use_red_fives, double_wind_pair_fu=config.double_wind_pair_fu
     )
     can_win = jax.vmap(Hand.can_ron, in_axes=(None, 0))(state.players.hand[c_p], TILE_RANGE)
     is_furiten_by_river = jax.vmap(_is_waiting_tile, in_axes=(None, 0))(
@@ -800,7 +813,7 @@ def _discard(
         ippatsu=state.players.ippatsu.at[c_p].set(FALSE),
     )
     legal_action_mask_4p = jax.vmap(
-        _mask_after_discard, in_axes=(None, 0, 0, None)
+        functools.partial(_mask_after_discard, game_config=game_config), in_axes=(None, 0, 0, None)
     )(
         state, state.players.hand_with_red, jnp.arange(state.constants.NUM_PLAYERS), tile
     )
@@ -871,7 +884,7 @@ def _discard(
 
 
 def _mask_after_discard(
-    state: State, hand: Array, c_p: Array, tile: Array
+    state: State, hand: Array, c_p: Array, tile: Array, game_config: Optional[GameConfig] = None
 ) -> Array:
     """
     Legal action mask for the player who discarded a tile
@@ -889,7 +902,7 @@ def _mask_after_discard(
     cannot_kan = _kan_limit_reached(state)
     # CHI only from the player on the left, who discards just before.
     if state.constants.HAS_CHI:
-        chi_mask = _mask_for_chi(state, hand, tile) & ~cannot_meld & (src == state.constants.NUM_PLAYERS - 1)
+        chi_mask = _mask_for_chi(state, hand, tile, game_config) & ~cannot_meld & (src == state.constants.NUM_PLAYERS - 1)
     else:
         chi_mask = state.constants.ZERO_MASK_1D
     pm_mask = _mask_for_pon_open_kan(state, hand, tile, cannot_kan) & ~cannot_meld
@@ -902,24 +915,28 @@ def _mask_after_discard(
     return mask
 
 
-def _discard_tile_mask_after_chi(hand_after_chi: Array, target: Array, action: Array) -> Array:
+def _discard_tile_mask_after_chi(
+    hand_after_chi: Array, target: Array, action: Array, suji_kuikae_allowed: bool = False
+) -> Array:
     """
     Tile-type discard mask after CHI with kuikae (swap-calling) prohibited.
     - ``hand_after_chi`` is the caller's hand (with red) after the CHI meld is removed.
-    - Prohibit the swap-calling tile type (if any) and the called tile type.
+    - Prohibit the called tile type (現物), and the swap-calling tile type at the other end of the
+      sequence (筋) if any, unless ``suji_kuikae_allowed`` (a static bool).
     """
-    prohibitive_tile_type = Meld.prohibitive_tile_type_after_chi(action, target)
     tile_mask = hand_after_chi > 0
-    tile_mask = jax.lax.cond(
-        prohibitive_tile_type >= 0,
-        lambda: _set_tile_type_action(tile_mask, prohibitive_tile_type, FALSE),
-        lambda: tile_mask,
-    )
+    if not suji_kuikae_allowed:
+        prohibitive_tile_type = Meld.prohibitive_tile_type_after_chi(action, target)
+        tile_mask = jax.lax.cond(
+            prohibitive_tile_type >= 0,
+            lambda: _set_tile_type_action(tile_mask, prohibitive_tile_type, FALSE),
+            lambda: tile_mask,
+        )
     tile_mask = _set_tile_type_action(tile_mask, Tile.to_tile_type(target), FALSE)
     return tile_mask
 
 
-def _mask_for_chi(state: State, hand: Array, tile: Array) -> Array:
+def _mask_for_chi(state: State, hand: Array, tile: Array, game_config: Optional[GameConfig] = None) -> Array:
     """
     - Check if the player can play CHI with the target tile
     - A CHI is legal only when at least one discard remains after the kuikae
@@ -927,11 +944,15 @@ def _mask_for_chi(state: State, hand: Array, tile: Array) -> Array:
       legal action mask (see issue #61).
     """
 
+    suji_kuikae_allowed = _resolve_game_config(game_config).allow_suji_kuikae
+
     def _can_chi_and_discard(action: Array) -> Array:
         can_chi = Hand.can_chi(hand, tile, action)
         has_discard = jax.lax.cond(
             can_chi,
-            lambda: _discard_tile_mask_after_chi(Hand.chi(hand, tile, action), tile, action).any(),
+            lambda: _discard_tile_mask_after_chi(
+                Hand.chi(hand, tile, action), tile, action, suji_kuikae_allowed
+            ).any(),
             lambda: FALSE,
         )
         return can_chi & has_discard
@@ -1197,6 +1218,10 @@ def _draw_rinshan(state: State, game_config: Optional[GameConfig] = None):
     state = jax.lax.cond(
         kan_dora_pre_flipped, _after_kan_dora_already_done, _after_open_or_added_kan, state
     )
+    if _resolve_game_config(game_config).kan_dora_at_once:
+        # Nobody robbed the open or added kan: it stands, and its indicator turns over before the
+        # replacement tile is drawn (即乗り). A closed kan's is already up.
+        state = _reveal_pending_kan_dora(state, game_config)
     state = _draw_replacement(state, rinshan_tile, game_config)
     if glass.has_glass(state.constants):
         state = glass.on_draw(state, c_p, rinshan_ix)
@@ -1297,13 +1322,21 @@ def _kan(state: State, action, game_config: Optional[GameConfig] = None):
         lambda s: s,
         state,
     )
+    # The replacement tile is drawn after an open or added kan's indicator turns over when the kan
+    # stands (``kan_dora_at_once``, see ``_draw_rinshan``), so its tsumo counts that indicator.
+    lookahead_state = state
+    if config.kan_dora_at_once:
+        lookahead_state = jax.lax.cond(
+            is_closed_kan, lambda s: s, lambda s: _turn_over_kan_dora(s, game_config), state
+        )
     has_yaku, fan, fu = _yaku_lookahead(
-        state,
+        lookahead_state,
         tile,
         rinshan_tile,
         face_down.dora_indicators,
         face_down.ura_dora_indicators,
         use_red_fives=config.use_red_fives,
+        double_wind_pair_fu=config.double_wind_pair_fu,
     )  # The CURRENT_TILE column only matters for a robbed added kan
     state = _replace_state(state,
         has_yaku=has_yaku,
@@ -1519,7 +1552,7 @@ def _chi(state: State, action: Array, game_config: Optional[GameConfig] = None, 
     hand_with_red = state.players.hand_with_red.at[c_p].set(chi_hand)
     is_hand_concealed = state.players.is_hand_concealed.at[c_p].set(FALSE)
     legal_action_mask_4p = (
-        _mask_after_chi(state, hand_with_red, c_p, tar, action)
+        _mask_after_chi(state, hand_with_red, c_p, tar, action, game_config)
         .at[c_p, Action.PASS]
         .set(FALSE)
     )
@@ -1543,14 +1576,16 @@ def _chi(state: State, action: Array, game_config: Optional[GameConfig] = None, 
 
 
 def _mask_after_chi(
-    state: State, hand: Array, c_p: Array, target: Array, action: Array
+    state: State, hand: Array, c_p: Array, target: Array, action: Array, game_config: Optional[GameConfig] = None
 ) -> Array:
     """
     Generate legal action after CHI
     - Prohibit eating changes (喰いかえ)
     - If the prohibited tile is 5, also prohibit red tiles
     """
-    tile_mask = _discard_tile_mask_after_chi(hand[c_p], target, action)
+    tile_mask = _discard_tile_mask_after_chi(
+        hand[c_p], target, action, _resolve_game_config(game_config).allow_suji_kuikae
+    )
     player_mask = state.constants.ZERO_MASK_1D.at[: Tile.NUM_TILE_TYPE_WITH_RED].set(tile_mask)
     # Build the legal action mask for the player
     legal_action_mask_4p = state.constants.ZERO_MASK_2D.at[c_p].set(player_mask)
@@ -1688,6 +1723,8 @@ def _ron(state: State, game_config: Optional[GameConfig] = None) -> State:
             1 - is_yakuman
         ),  # When Yakuman, do not add ippatsu, double riichi, robbing_kan, houtei
         state.players.fu[c_p, CURRENT_TILE],
+        kazoe_yakuman=config.enable_kazoe_yakuman,
+        kiriage_mangan=config.enable_kiriage_mangan,
     )
     score = _win_score(basic_score, state.round_state.dealer == c_p)
     # In double-ron, honba and kyotaku are paid only once on the first ron.
@@ -1696,12 +1733,25 @@ def _ron(state: State, game_config: Optional[GameConfig] = None) -> State:
     normal_reward = jnp.zeros(state.constants.NUM_PLAYERS, dtype=jnp.float32)
     normal_reward = normal_reward.at[c_p].set(score + honba)
     normal_reward = normal_reward.at[state.round_state.last_player].set(-score - honba)
-    is_pao, pao_player = _pao(state, c_p)
-    pao_reward = jnp.zeros(state.constants.NUM_PLAYERS, dtype=jnp.float32)
-    pao_reward = pao_reward.at[c_p].set(score + honba)
-    # The points are split with the discarder, but the honba is the liable player's alone.
-    pao_reward = pao_reward.at[pao_player].add(-score / 2 - honba)
-    pao_reward = pao_reward.at[state.round_state.last_player].add(-score / 2)
+    if config.pao_own_yakuman_only:
+        is_pao, pao_reward = _liable_ron_payments(
+            state, c_p, state.players.fan[c_p, CURRENT_TILE], state.round_state.dealer == c_p, honba, config
+        )
+        is_pao = is_pao & is_yakuman
+    else:
+        is_pao, pao_player = _pao(state, c_p, config)
+        pao_reward = jnp.zeros(state.constants.NUM_PLAYERS, dtype=jnp.float32)
+        pao_reward = pao_reward.at[c_p].set(score + honba)
+        # The points are split with the discarder, but the honba is the liable player's alone; without
+        # ``pao_liable_pays_honba``, the discarder's but in a double yakuman.
+        honba_payer = pao_player
+        if not config.pao_liable_pays_honba:
+            honba_payer = jnp.where(
+                state.players.fan[c_p, CURRENT_TILE] >= 2, pao_player, state.round_state.last_player
+            )
+        pao_reward = pao_reward.at[pao_player].add(-score / 2)
+        pao_reward = pao_reward.at[state.round_state.last_player].add(-score / 2)
+        pao_reward = pao_reward.at[honba_payer].add(-honba)
     reward = jnp.where(config.enable_pao & is_pao, pao_reward, normal_reward)
     # The Kyotaku is already paid when the RIICHI is declared, so we only need to add the Kyotaku to the winner
     kyotaku_bonus = (
@@ -1847,15 +1897,25 @@ def _tsumo(state: State, game_config: Optional[GameConfig] = None) -> State:
     basic_score = Yaku.score(
         jnp.int32(fan),  # Calculate the score when the tile is discarded
         jnp.int32(fu),
+        kazoe_yakuman=config.enable_kazoe_yakuman,
+        kiriage_mangan=config.enable_kiriage_mangan,
     )
     num_players = state.constants.NUM_PLAYERS
     honba = state.round_state.honba * state.constants.HONBA_PER_PAYER
     normal_reward = _tsumo_payments(c_p, _dealer, basic_score, honba, num_players)
-    is_pao, pao_player = _pao(state, c_p)
-    # The liable player pays all the tsumo collects, honba included.
-    pao_reward = jnp.zeros(num_players, dtype=jnp.float32)
-    pao_reward = pao_reward.at[c_p].set(normal_reward[c_p])
-    pao_reward = pao_reward.at[pao_player].set(-normal_reward[c_p])
+    if config.pao_own_yakuman_only:
+        is_pao, pao_reward = _liable_tsumo_payments(state, c_p, fan, config)
+        is_pao = is_pao & is_hand_yakuman
+    else:
+        is_pao, pao_player = _pao(state, c_p, config)
+        # The liable player pays all the tsumo collects, honba included.
+        pao_reward = jnp.zeros(num_players, dtype=jnp.float32)
+        pao_reward = pao_reward.at[c_p].set(normal_reward[c_p])
+        pao_reward = pao_reward.at[pao_player].set(-normal_reward[c_p])
+        if not config.pao_liable_pays_honba:
+            # Without ``pao_liable_pays_honba``: each of the three pays their own of a double yakuman.
+            own_honba = jnp.where(jnp.arange(num_players) == c_p, 0, honba).astype(jnp.float32)
+            pao_reward = jnp.where(fan >= 2, pao_reward.at[pao_player].add(own_honba.sum()) - own_honba, pao_reward)
     reward = jnp.where(config.enable_pao & is_pao, pao_reward, normal_reward)
     # The Kyotaku is already paid when the RIICHI is declared, so we only need to add the Kyotaku to the winner
     kyotaku_bonus = state.constants.RIICHI_BET_SCORE * state.round_state.kyotaku.astype(jnp.int32)  # int8 wraps at 13 sticks
@@ -1873,7 +1933,7 @@ def _tsumo(state: State, game_config: Optional[GameConfig] = None) -> State:
     )
 
 
-def _abortive_draw_normal(state: State) -> State:
+def _abortive_draw_normal(state: State, game_config: Optional[GameConfig] = None) -> State:
     """
     Apply ABORTIVE_DRAW_NORMAL
     - Calculate the score of the winner
@@ -1882,13 +1942,15 @@ def _abortive_draw_normal(state: State) -> State:
     - Clear the Kyotaku
     - Check if the game is ended (abortive_draw_normal (流局))
     """
-    # Normal Draw (流局): a nagashi mangan replaces the noten payments.
-    tenpai = state.players.can_win.any(axis=-1)
-    rewards = jnp.where(
-        state.players.has_nagashi_mangan.any(),
-        _nagashi_mangan_payments(state).astype(jnp.int32),
-        _noten_payments(state, tenpai),
-    )
+    # Normal Draw (流局): a nagashi mangan replaces the noten payments, on a table that has it.
+    tenpai = _tenpai(state, game_config)
+    rewards = _noten_payments(state, tenpai)
+    if _resolve_game_config(game_config).enable_nagashi_mangan:
+        rewards = jnp.where(
+            state.players.has_nagashi_mangan.any(),
+            _nagashi_mangan_payments(state).astype(jnp.int32),
+            rewards,
+        )
     return _replace_state(state,   # type:ignore
         rewards=rewards.astype(jnp.float32),
         score=jnp.int32(state.round_state.score + jnp.float32(rewards)),  # Update the score
@@ -1898,6 +1960,16 @@ def _abortive_draw_normal(state: State) -> State:
         terminated_round=TRUE,
         draw_next=FALSE,
     )
+
+
+def _tenpai(state: State, game_config: Optional[GameConfig] = None) -> Array:
+    """Whether each player is tenpai at an exhaustive draw: waits on a tile (``can_win``), with
+    ``tenpai_counts_melded_copies`` on one they do not hold all four of with their melds."""
+    can_win = state.players.can_win
+    if _resolve_game_config(game_config).tenpai_counts_melded_copies:
+        melded = jax.vmap(jax.vmap(Meld.tile_counts))(state.players.melds).sum(axis=1)
+        can_win = can_win & (state.players.hand + melded < 4)
+    return can_win.any(axis=-1)
 
 
 def _noten_payments(state: State, tenpai: Array) -> Array:
@@ -1945,7 +2017,16 @@ def _special_next_round(
     )
 
 
-def _pao(state: State, winner: Array) -> Tuple[Array, Array]:
+def _pao_liable(state: State, winner: Array, game_config: Optional[GameConfig] = None) -> Array:
+    """Who is liable (パオ) for each pao yakuman of ``winner``'s hand, shaped (3,): big three dragons,
+    big four winds and four kans; -1 where nobody is.
+
+    For the dragons or the winds it is the player whose discard was called for the last of their
+    sets. A closed kan counts among the sets shown, but when it
+    is the last of them its tile was drawn, and nobody is liable. For four kans, with
+    ``pao_four_kans``, it is the player whose discard made the fourth kan, an open kan
+    (``_four_kans_liable``).
+    """
     melds = state.players.melds[winner]
     valid = jnp.arange(melds.shape[0]) < state.players.meld_counts[winner]
     targets = jax.vmap(Meld.target)(melds)
@@ -1953,27 +2034,111 @@ def _pao(state: State, winner: Array) -> Tuple[Array, Array]:
     srcs = jax.vmap(Meld.src)(melds)
     # An added kan keeps the pon's slot and ``src`` (see ``_added_kan``), so it still
     # counts as the set that was called.
-    is_open_set = valid & (
+    is_called = valid & (
         (actions == Action.PON)
         | (actions == Action.PON_RED)
         | (actions == Action.OPEN_KAN)
         | (Action.is_selfkan(actions) & (srcs != 0))
     )
+    is_shown = is_called | (valid & Action.is_selfkan(actions))  # and the closed kans
+    slots = jnp.arange(melds.shape[0], dtype=jnp.int32)
 
-    def _has_open_set(tile_type: int) -> Array:
-        return jnp.any(is_open_set & (targets == tile_type))
+    def _liable_for(first: int, last: int) -> Array:
+        """The liable player when every tile type from ``first`` to ``last`` is a set shown, the last called."""
+        complete = jnp.all(
+            jnp.stack([jnp.any(is_shown & (targets == tile_type)) for tile_type in range(first, last + 1)])
+        )
+        last_slot = jnp.max(jnp.where(is_shown & (targets >= first) & (targets <= last), slots, -1))
+        return jnp.where(
+            complete & is_called[last_slot], (winner + srcs[last_slot]) % state.constants.NUM_PLAYERS, -1
+        )
 
-    big_three_dragons = _has_open_set(31) & _has_open_set(32) & _has_open_set(33)
-    big_four_winds = _has_open_set(27) & _has_open_set(28) & _has_open_set(29) & _has_open_set(30)
-    relevant = is_open_set & (
-        ((targets >= 31) & (targets <= 33) & big_three_dragons)
-        | ((targets >= 27) & (targets <= 30) & big_four_winds)
+    four_kans = jnp.int32(-1)
+    if _resolve_game_config(game_config).pao_four_kans:
+        four_kans = _four_kans_liable(state, winner)
+    return jnp.stack([_liable_for(31, 33), _liable_for(27, 30), four_kans]).astype(jnp.int32)
+
+
+def _four_kans_liable(state: State, winner: Array) -> Array:
+    """The player whose discard made ``winner``'s fourth kan, an open kan, or -1.
+
+    An open or closed kan takes the next meld slot, so the fourth kan is the last slot, unless it was
+    added to a pon of an earlier slot. The round's history (``action_history``) tells which kan came
+    last: an added kan's tile was drawn, so it makes nobody liable."""
+    last_meld = state.players.melds[winner, -1]
+    players, actions = state.round_state.action_history[0], state.round_state.action_history[1].astype(jnp.int32)
+    is_kan = (players == winner) & ((actions == Action.OPEN_KAN) | Action.is_selfkan(actions))
+    last_kan = jnp.max(jnp.where(is_kan, jnp.arange(actions.shape[0]), -1))
+    by_open_kan = (
+        (state.players.n_kan[winner] == 4)
+        & (Meld.action(last_meld) == Action.OPEN_KAN)
+        & (last_kan >= 0)
+        & (actions[jnp.maximum(last_kan, 0)] == Action.OPEN_KAN)
     )
-    relevant_idx = jnp.where(relevant, jnp.arange(melds.shape[0], dtype=jnp.int32), -1)
-    last_idx = jnp.max(relevant_idx)
-    is_pao = last_idx >= 0
-    pao_player = jnp.where(is_pao, (winner + srcs[last_idx]) % state.constants.NUM_PLAYERS, jnp.int32(0))
-    return is_pao, pao_player
+    return jnp.where(by_open_kan, (winner + Meld.src(last_meld)) % state.constants.NUM_PLAYERS, -1)
+
+
+def _pao(state: State, winner: Array, game_config: Optional[GameConfig] = None) -> Tuple[Array, Array]:
+    """Whether a player is liable for ``winner``'s yakuman (``_pao_liable``), and who: the first of them."""
+    liable = _pao_liable(state, winner, game_config)
+    is_pao = (liable >= 0).any()
+    return is_pao, jnp.where(is_pao, liable[jnp.argmax(liable >= 0)], jnp.int32(0))
+
+
+def _liable_ron_payments(
+    state: State, winner: Array, yakuman: Array, is_dealer: Array, honba: Array, game_config: Optional[GameConfig]
+) -> Tuple[Array, Array]:
+    """Whether anyone is liable for ``winner``'s ron on a ``yakuman``-fold yakuman, and the payments,
+    with ``pao_own_yakuman_only``: each liable player and the discarder pay half of the
+    yakuman that player made certain, and the discarder pays the other yakuman. ``honba`` (in score
+    units) is the liable player's with ``pao_liable_pays_honba``; otherwise the discarder's, but in
+    a double yakuman the liable player's (積み場は放銃者の負担、ダブル役満のロンアガリは責任払い)."""
+    discarder = state.round_state.last_player
+    liable = _pao_liable(state, winner, game_config)
+    is_liable = liable >= 0
+    one = _win_score(Yaku.score(jnp.int32(1), jnp.int32(0)), is_dealer)  # a single yakuman
+    payments = jnp.zeros(state.constants.NUM_PLAYERS, dtype=jnp.float32)
+    payments = payments.at[discarder].add(-one * jnp.maximum(yakuman - is_liable.sum(), 0))
+    for k in range(liable.shape[0]):
+        half = jnp.where(is_liable[k], one / 2, 0.0)
+        payments = payments.at[jnp.maximum(liable[k], 0)].add(-half).at[discarder].add(-half)
+    first_liable = jnp.maximum(liable[jnp.argmax(is_liable)], 0)
+    if _resolve_game_config(game_config).pao_liable_pays_honba:
+        honba_payer = first_liable
+    else:
+        honba_payer = jnp.where(yakuman >= 2, first_liable, discarder)
+    payments = payments.at[honba_payer].add(-honba)
+    return is_liable.any(), payments.at[winner].set(-payments.sum())
+
+
+def _liable_tsumo_payments(
+    state: State, winner: Array, yakuman: Array, game_config: Optional[GameConfig]
+) -> Tuple[Array, Array]:
+    """Whether anyone is liable for ``winner``'s tsumo on a ``yakuman``-fold yakuman, and the
+    payments, with ``pao_own_yakuman_only``: each liable player pays the whole of the
+    yakuman they made certain, and the other yakuman are a tsumo the three pay. The honba is the
+    liable player's; without ``pao_liable_pays_honba``, in a double yakuman a tsumo's honba as usual
+    (ダブル役満のツモアガリは全員から)."""
+    num_players = state.constants.NUM_PLAYERS
+    dealer = state.round_state.dealer
+    liable = _pao_liable(state, winner, game_config)
+    is_liable = liable >= 0
+    one = _win_score(Yaku.score(jnp.int32(1), jnp.int32(0)), winner == dealer)
+    rest = jnp.maximum(yakuman - is_liable.sum(), 0)  # fu 0: ``rest`` yakuman, none if 0
+    no_honba = jnp.int32(0)  # the honba follow below
+    payments = _tsumo_payments(winner, dealer, Yaku.score(rest, jnp.int32(0)), no_honba, num_players).at[winner].set(0)
+    for k in range(liable.shape[0]):
+        payments = payments.at[jnp.maximum(liable[k], 0)].add(jnp.where(is_liable[k], -one, 0.0))
+    honba = state.round_state.honba
+    first_liable = jnp.maximum(liable[jnp.argmax(is_liable)], 0)
+    honba_payments = jnp.zeros(num_players).at[first_liable].set(honba * state.constants.HONBA_SCORE)
+    if not _resolve_game_config(game_config).pao_liable_pays_honba:
+        payers = jnp.arange(num_players) != winner
+        honba_payments = jnp.where(
+            yakuman >= 2, jnp.where(payers, honba * state.constants.HONBA_PER_PAYER, 0), honba_payments
+        )
+    payments = payments - honba_payments
+    return is_liable.any(), payments.at[winner].set(-payments.sum())
 
 
 def _win_score(basic_score: Array, is_dealer: Array) -> Array:
@@ -2014,43 +2179,93 @@ def _rank_order(round_state) -> Array:
     return jnp.lexsort((round_state.init_wind, -round_state.score))
 
 
-def _final_score(state: State) -> Array:
-    """Score at game end: raw score plus uma, with the riichi sticks to the top."""
+def _return_score(state: State, config: GameConfig) -> int:
+    """The return points (返し) in score units: the rule's, or the table's."""
+    points = config.return_points if config.return_points is not None else state.constants.TARGET_POINTS
+    return points // 100
+
+
+def _final_score(state: State, game_config: Optional[GameConfig] = None) -> Array:
+    """Score at game end: raw score plus uma, with the riichi sticks to the top.
+
+    The uma is ``order_points``, or with ``uki_uma`` the row for how many players have the return
+    points or more (浮き). With ``split_tied_uma`` tied players share the uma of their places, and
+    the sticks left too when they are top. Without ``leftover_sticks_to_top`` the sticks left on the
+    table are 供託: nobody gets them.
+    """
+    config = _resolve_game_config(game_config)
     round_state = state.round_state
+    score = round_state.score
     order = _rank_order(round_state)
-    rank_points = jnp.zeros_like(round_state.score).at[order].set(round_state.order_points)
-    score = round_state.score + rank_points
-    return score.at[order[0]].add(state.constants.RIICHI_BET_SCORE * round_state.kyotaku.astype(jnp.int32))
+    if config.uki_uma is None:
+        by_place = round_state.order_points
+    else:
+        floating = (score >= _return_score(state, config)).sum()
+        by_place = jnp.asarray(config.uki_uma, dtype=jnp.int32)[floating] // 100
+    sticks = state.constants.RIICHI_BET_SCORE * round_state.kyotaku.astype(jnp.int32)
+    if config.split_tied_uma:
+        rank_points = _shared_by_place(score, by_place, round_state.init_wind)
+        if config.leftover_sticks_to_top:
+            top_only = jnp.zeros_like(by_place).at[0].set(sticks)
+            rank_points = rank_points + _shared_by_place(score, top_only, round_state.init_wind)
+        return score + rank_points
+    score = score + jnp.zeros_like(score).at[order].set(by_place)
+    if config.leftover_sticks_to_top:
+        score = score.at[order[0]].add(sticks)
+    return score
 
 
-def _is_game_end(state: State, will_dealer_continue: Array) -> Array:
+def _shared_by_place(score: Array, by_place: Array, init_wind: Array) -> Array:
+    """``by_place`` (in score units for 1st, 2nd, ...) for each player, tied players sharing what the
+    places they hold have: each takes the share rounded down to the score unit, and the one who sat
+    nearest the first dealer (``init_wind``) the rest."""
+    level = score[None, :] == score[:, None]  # who is level with each player, themselves included
+    above = (score[None, :] > score[:, None]).sum(axis=1)  # the players above each player
+    n_level = level.sum(axis=1)
+    places = jnp.arange(score.shape[0])
+    held = (places[None, :] >= above[:, None]) & (places[None, :] < (above + n_level)[:, None])
+    total = (held * by_place[None, :]).sum(axis=1).astype(score.dtype)
+    share = total // n_level
+    nearest = ~(level & (init_wind[None, :] < init_wind[:, None])).any(axis=1)
+    return share + jnp.where(nearest, total - share * n_level, 0)
+
+
+def _is_game_end(state: State, will_dealer_continue: Array, game_config: Optional[GameConfig] = None) -> Array:
     """Whether the hanchan/tonpuusen is over now that a kyoku has ended.
 
     ``round`` is 0-based and ``round_limit`` is the index of the last regular
     kyoku, so a half game ends after South-4 (``round_limit == 7``). If nobody
     has reached ``TARGET_SCORE`` there, the deal runs on into the extra rounds
     (西入) and ends as soon as someone does, or unconditionally once the last
-    extra round has been played.
+    extra round has been played. A player below zero ends the game at once.
+
+    The rules may switch these off: without ``enable_extra_rounds`` the game ends when the deal
+    leaves the last round (no 西入), without ``bust_ends_game`` a player below zero plays on, and
+    without ``enable_agari_yame`` a dealer who is top at the last round keeps the deal like any other.
     """
-    constants = state.constants
+    config = _resolve_game_config(game_config)
     round_state = state.round_state
     score = round_state.score
+    extra_rounds = state.constants.SUDDEN_DEATH_ROUNDS if config.enable_extra_rounds else 0
     is_final_round = round_state.round >= round_state.round_limit
-    is_last_extra_round = round_state.round >= round_state.round_limit + constants.SUDDEN_DEATH_ROUNDS
+    is_last_extra_round = round_state.round >= round_state.round_limit + extra_rounds
     # The deal leaves the current dealer, or it stays but they are top and stop.
-    deal_passes = ~will_dealer_continue | (_rank_order(round_state)[0] == round_state.dealer)
+    deal_passes = ~will_dealer_continue
+    if config.enable_agari_yame:
+        deal_passes = deal_passes | (_rank_order(round_state)[0] == round_state.dealer)
+    is_bust = (score < 0).any() if config.bust_ends_game else FALSE
     return (
-        (score < 0).any()
+        is_bust
         # The last extra round still gives way to the dealer's renchan.
         | (is_last_extra_round & ~will_dealer_continue)
-        | (is_final_round & deal_passes & (score.max() >= constants.TARGET_SCORE))
+        | (is_final_round & deal_passes & (score.max() >= _return_score(state, config)))
     )
 
 
-def _will_dealer_continue(state: State) -> Array:
+def _will_dealer_continue(state: State, game_config: Optional[GameConfig] = None) -> Array:
     """Whether the dealer deals the next round too: they won, or nobody won and they are tenpai."""
     hora = state.players.has_won
-    is_tempai = state.players.can_win.any(axis=-1)
+    is_tempai = _tenpai(state, game_config)
     dealer = state.round_state.dealer
     has_other_than_dealer_won = hora.any() & ~hora[dealer]
     return jnp.logical_or(is_tempai[dealer] & ~has_other_than_dealer_won, hora[dealer])
@@ -2109,10 +2324,10 @@ def _next_round(
 
     # ---- During the DUMMY sharing phase, only rotate ----
     def _rotate_once(s: State):
-        will_dealer_continue = _will_dealer_continue(s)
-        final_score = _final_score(s)
+        will_dealer_continue = _will_dealer_continue(s, game_config)
+        final_score = _final_score(s, game_config)
 
-        game_end = _is_game_end(s, will_dealer_continue)
+        game_end = _is_game_end(s, will_dealer_continue, game_config)
         return _replace_state(s,
             current_player=jnp.int8(_next_seat(s.current_player, s.constants.NUM_PLAYERS)),
             terminated=(s.round_state.dummy_count == 0) & game_end,
@@ -2131,7 +2346,7 @@ def _next_round(
 
     # ---- After the DUMMY sharing phase (NUM_PLAYERS - 1 rotations), start the next round or end the game ----
     def _finalize_and_start_next(s: State):
-        will_dealer_continue = _will_dealer_continue(s)
+        will_dealer_continue = _will_dealer_continue(s, game_config)
         next_round_state = _init_for_next_round_from_prepared(
             _carry_over(s, will_dealer_continue),
             prepared_next_round,
@@ -2144,7 +2359,7 @@ def _next_round(
             terminated=TRUE,
         )
 
-        game_end = _is_game_end(s, will_dealer_continue)
+        game_end = _is_game_end(s, will_dealer_continue, game_config)
         # Determine the next round or end the game
         return jax.lax.cond(
             game_end,
@@ -2180,9 +2395,9 @@ def _start_next_round_or_end_game(
     ``single`` mode. Branches into game-end (terminated=True with final score) or
     next-round init state (rewards from the round-end step are preserved).
     """
-    final_score = _final_score(state)
-    will_dealer_continue = _will_dealer_continue(state)
-    game_end = _is_game_end(state, will_dealer_continue)
+    final_score = _final_score(state, game_config)
+    will_dealer_continue = _will_dealer_continue(state, game_config)
+    game_end = _is_game_end(state, will_dealer_continue, game_config)
 
     prepared = _prepare_next_round_assets(state, key, game_config)
     next_round_state = _init_for_next_round_from_prepared(

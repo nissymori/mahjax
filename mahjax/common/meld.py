@@ -107,6 +107,17 @@ class Meld:
         return is_chi.astype(jnp.int32) << pos
 
     @staticmethod
+    def tile_counts(meld: Array) -> Array:
+        """The tiles of ``meld`` by tile type, shaped (34,): three of a pon, four of a kan, the run of a
+        chi; none of an empty slot."""
+        types = jnp.arange(Tile.NUM_TILE_TYPE)
+        target = Meld.target(meld)
+        start = target - Meld._chi_index(Meld.action(meld))
+        run = Meld.is_chi(meld) & (types >= start) & (types < start + 3)
+        same = jnp.where(Meld.is_kan(meld), 4, jnp.where(Meld.is_pon(meld), 3, 0))
+        return run.astype(jnp.int32) + jnp.where(types == target, same, 0)
+
+    @staticmethod
     def is_kan(meld: Array) -> Array:
         is_emp = Meld.is_empty(meld)
         action = Meld.action(meld)

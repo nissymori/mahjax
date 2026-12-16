@@ -24,7 +24,7 @@ env = Mahjong4p(
 
 `red_4p` is the full red-five riichi mahjong environment in MahJax. It is the environment intended to track modern online riichi mahjong more closely.
 
-This implementation is designed to follow **Tenhou** as closely as practical, and we validate it against downloaded Tenhou game logs. We do not describe the log-test details here, but this is the main correctness target for the environment.
+This implementation follows **Tenhou** as closely as practical.
 
 ## Rules
 
@@ -37,7 +37,7 @@ The environment implements 4-player riichi mahjong with red fives. By default, t
 
 The detailed external rule reference is:
 
-- [Tenhou rules (official English page)](https://tenhou.net/0/mj/mjlog/en/mjlog-en-rules.html)
+- [Tenhou's manual](https://tenhou.net/man/) (in Japanese; the rules are in its ルール section)
 
 ### `GameConfig`
 
@@ -163,7 +163,5 @@ For how to consume these rewards in turn-based MARL training (per-player reward 
   extra rounds (西入) and stops as soon as somebody does, or after four extra kyoku.
 
 In multi-round modes, the next-round transition behavior is controlled by `round_end` (see [API](api.md#round-transition-style-round_end)).
-
-`red_mahjong` is the env used by `mahjax_tenhou_test`, which validates round trajectories against real tenhou mjlogs using `next_round_style="dummy_share"`. The state-level equivalence between `auto` and `dummy_share` at round boundaries is asserted by the parity tests in `tests/red_mahjong/test_env.py`, so the same correctness target also covers `auto` mode end-to-end.
 
 `env.observe_privileged(state)` returns the same dict plus `others_hand` `(3, 34)` and `others_is_red` `(3, 34)` — the other three players' concealed hands in seat-relative order (right / across / left). That is hidden information: use it for centralised critics and analysis, never for a policy that will face real opponents.
