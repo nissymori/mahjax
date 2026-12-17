@@ -35,7 +35,7 @@ env = Mahjong3p(round_mode="half", game_config=RED)
 - **Riichi** needs at least 3 live-wall draws left.
 - **Special abortive draws:** nine terminals and four kans only.
 
-`no_red_3p` is `red_3p` with the `NO_RED` preset: no red fives, no double ron, no pao and no special abortive draws. The other `GameConfig` fields work as they do for four players.
+`no_red_3p` is `red_3p` with the `NO_RED` preset: no red fives, no double ron, no pao and no special abortive draws. The other `GameConfig` fields work as they do for four players, with an uma of three places: see [Configurable Rules](rule.md#configurable-rules).
 
 ## State, observation and actions
 

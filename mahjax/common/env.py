@@ -46,7 +46,8 @@ class MahjongEnv(Env):
         self,
         round_mode: Literal["single", "east", "half"] = "half",
         observe_type: Optional[str] = None,  # deprecated: there is one observation, a dict
-        # No uma by default; in hundreds of points like ``score`` (10-30 uma is [300, 100, -100, -300]).
+        # In hundreds of points like ``score`` (10-30 uma is [300, 100, -100, -300]). By default the
+        # rule's (``GameConfig.uma``), and no uma if it has none.
         order_points: Optional[List[int]] = None,
         game_config: Optional[GameConfig] = None,
         round_end: Literal["auto", "confirm"] = "auto",
@@ -70,8 +71,25 @@ class MahjongEnv(Env):
         self.one_round = round_mode == "single"
         # The index of the last regular kyoku: one wind of NUM_PLAYERS kyoku for 'east', two otherwise.
         self.round_limit = jnp.int8(num_players - 1 if round_mode == "east" else 2 * num_players - 1)
-        self.order_points = [0] * num_players if order_points is None else order_points
         self.game_config = self.RED if game_config is None else game_config
+        uma = self.game_config.uma
+        if uma is not None and len(uma) != num_players:
+            raise ValueError(f"GameConfig.uma has a place for each of the {num_players} players, got {uma}")
+        uki_uma = self.game_config.uki_uma
+        if uki_uma is not None and (len(uki_uma) != num_players + 1 or any(len(row) != num_players for row in uki_uma)):
+            raise ValueError(
+                f"GameConfig.uki_uma has a row for each number of players at the return points or more, "
+                f"0 to {num_players}, and each row a place for each of the {num_players} players; got {uki_uma}"
+            )
+        if order_points is None:
+            # The rule's 順位点, in points; none by default.
+            order_points = [0] * num_players if uma is None else [points // 100 for points in uma]
+        elif self.game_config.uki_uma is not None:
+            raise ValueError(
+                "order_points: this rule's 順位点 follow from how many players end with the return points "
+                "or more (浮き, GameConfig.uki_uma); replace uki_uma in the game_config for a fixed uma"
+            )
+        self.order_points = order_points
         self.round_end = round_end
 
     def init(self, key: PRNGKey) -> GameState:

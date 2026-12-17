@@ -50,6 +50,11 @@ SCORES = jnp.array(
     [2000, 2000, 3000, 3000, 4000, 4000, 4000, 6000, 6000, 8000, 8000, 8000],
     dtype=jnp.int32,
 )
+# The basic points of 4-15+ fan where 13 fan is no yakuman (数え役満なし): 11 fan and up is a sanbaiman.
+SCORES_WITHOUT_KAZOE_YAKUMAN = jnp.array(
+    [2000, 2000, 3000, 3000, 4000, 4000, 4000, 6000, 6000, 6000, 6000, 6000],
+    dtype=jnp.int32,
+)
 NUM_TENHOU_YAKU = 52
 
 
@@ -385,13 +390,19 @@ class Yaku:
         return Hand.to_34(hand) + addition
 
     @staticmethod
-    def score(fan: Array, fu: Array) -> Array:
-        # 5 fan and up is read from SCORES, so the shift stops there; beyond ~22 fan it overflows int32.
+    def score(fan: Array, fu: Array, kazoe_yakuman: bool = True, kiriage_mangan: bool = False) -> Array:
+        """The basic points of ``fan`` han and ``fu`` fu; fu 0 is ``fan`` yakuman. The rules are static
+        bools: without ``kazoe_yakuman`` 13 han and up is a sanbaiman, not a yakuman, and with
+        ``kiriage_mangan`` the 1,920 basic points of 7,700 (30 fu 4 han, 60 fu 3 han) are a mangan."""
+        limits = SCORES if kazoe_yakuman else SCORES_WITHOUT_KAZOE_YAKUMAN
+        # 5 fan and up is read from the limits, so the shift stops there; beyond ~22 fan it overflows int32.
         raw = fu * jnp.left_shift(1, jnp.minimum(fan, 5) + 2)
+        if kiriage_mangan:
+            raw = jnp.where(raw == 1920, 2000, raw)
         return jax.lax.cond(
             fu == 0,
             lambda: 8000 * fan,
-            lambda: jnp.where(raw < 2000, raw, SCORES[jnp.clip(fan - 4, 0, 11)]),
+            lambda: jnp.where(raw < 2000, raw, limits[jnp.clip(fan - 4, 0, 11)]),
         )
 
     @staticmethod
@@ -407,6 +418,7 @@ class Yaku:
         dora: Array,
         use_red_fives: ArrayLike = jnp.bool_(True),
         kita: Optional[Array] = None,
+        double_wind_pair_fu: ArrayLike = 4,
     ) -> Tuple[Array, Array, Array]:
         hand = Hand.add(hand, last_tile)
         red_fan = jnp.int32(0)
@@ -460,13 +472,14 @@ class Yaku:
 
         honor_tile_types = jnp.arange(27, 34, dtype=jnp.int32)
         ron_penalty = (is_ron & (honor_tile_types == last_tile_type)).astype(jnp.int32)
-        # Yakuhai pair fu: 役牌対子 2 符; 連風（場風＝自風の同じ牌の対子）は 4 符（2+2 を重ねない）
+        # Yakuhai pair fu: 役牌対子 2 符; 連風（場風＝自風の同じ牌の対子）は ``double_wind_pair_fu`` 符
+        # (4 on Tenhou, the 2+2 of the two winds; 2 on a table that counts it once)
         seat_tt = seat_wind_tile_type
         prev_tt = prevalent_wind_tile_type
         seat_pair = hand[seat_tt] == 2
         prev_pair = hand[prev_tt] == 2
         renfu_pair = (seat_tt == prev_tt) & seat_pair
-        wind_pair_fu = jnp.where(renfu_pair, jnp.int32(4), jnp.int32(0))
+        wind_pair_fu = jnp.where(renfu_pair, jnp.asarray(double_wind_pair_fu, dtype=jnp.int32), jnp.int32(0))
         wind_pair_fu = wind_pair_fu + jnp.where((~renfu_pair) & seat_pair, jnp.int32(2), jnp.int32(0))
         wind_pair_fu = wind_pair_fu + jnp.where((~renfu_pair) & prev_pair, jnp.int32(2), jnp.int32(0))
         fu = jnp.full(
@@ -629,6 +642,7 @@ class Yaku:
         player: Array,
         rs: Any,
         use_red_fives: ArrayLike = jnp.bool_(True),
+        double_wind_pair_fu: ArrayLike = 4,
     ) -> Tuple[Array, Array, Array]:
         p = jnp.int32(player)
         melds = rs.players.melds[p]
@@ -652,6 +666,7 @@ class Yaku:
             dora=dora,
             use_red_fives=use_red_fives,
             kita=kita,
+            double_wind_pair_fu=double_wind_pair_fu,
         )
 
     @staticmethod

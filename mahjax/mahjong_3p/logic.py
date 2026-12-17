@@ -93,6 +93,7 @@ def _kita(state: State, game_config: Optional[GameConfig] = None) -> State:
         ron_dora_indicators=face_down.dora_indicators,
         ron_ura_dora_indicators=face_down.ura_dora_indicators,
         use_red_fives=config.use_red_fives,
+        double_wind_pair_fu=config.double_wind_pair_fu,
     )
     state = _replace_state(state, has_yaku=has_yaku, fan=fan, fu=fu)
     others = jnp.arange(state.constants.NUM_PLAYERS) != c_p
