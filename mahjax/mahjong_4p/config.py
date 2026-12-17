@@ -1,6 +1,6 @@
 """Rule presets of the 4-player game: whole ``GameConfig`` values to start from.
 
-``RED`` and ``NO_RED`` (``TENHOU`` and ``TENHOU_NO_RED``) are the rules of ``red_4p`` and ``no_red_4p``.
+``RED`` (``TENHOU``) and ``NO_RED`` are the rules of ``red_4p`` and ``no_red_4p``.
 The others are examples of what ``GameConfig`` can express, after the rules that some Japanese
 professional leagues publish. They are not official, and where a rule book is silent or MahJax cannot
 play a rule, they say what they assume.
@@ -48,8 +48,9 @@ TENHOU = GameConfig(
     leftover_sticks_to_top=True,
 )
 
-# Tenhou without red fives, double ron, pao and the special abortive draws.
-TENHOU_NO_RED = GameConfig(
+# The rules of ``no_red_4p``: Tenhou's without red fives, and without double ron, pao and the special
+# abortive draws too. Not the rules of Tenhou's rooms without red fives, which change only the red fives.
+NO_RED = GameConfig(
     use_red_fives=False,
     enable_ippatsu=True,
     enable_kan_dora=True,
@@ -87,7 +88,8 @@ TENHOU_NO_RED = GameConfig(
 # not with the houtei tile. No bust, no アガリやめ, no 西入; the sticks left at the end are 供託.
 # 30,000 to start and to return, and the 順位点 follow how many players end at 30,000 or more (浮き).
 # Not in the rule's text, from the league's practice: no nagashi mangan, only the called tile is
-# 喰い替え, 30,000 exactly is 浮き and nobody 浮き pays as two, riichi below 1,000 points (no bust).
+# 喰い替え, 30,000 exactly is 浮き and nobody 浮き pays as two, riichi below 1,000 points (no bust), and
+# as at a real table, a wait whose four tiles are all in the player's hand and melds is no tenpai.
 RENMEI = GameConfig(
     use_red_fives=False,
     enable_ippatsu=False,
@@ -97,7 +99,7 @@ RENMEI = GameConfig(
     allow_double_ron=False,
     enable_special_abortive_draw=False,
     enable_nagashi_mangan=False,
-    tenpai_counts_melded_copies=False,
+    tenpai_counts_melded_copies=True,
     enable_kiriage_mangan=False,
     enable_kazoe_yakuman=False,
     double_wind_pair_fu=2,
@@ -129,8 +131,9 @@ RENMEI = GameConfig(
 # ippatsu, ura dora, kan dora and kan ura, the indicator of every kan turned over once the kan stands.
 # One winner per discard (頭ハネ), no abortive draw, no pao; 30 fu 4 han is a mangan, 11 han and up a
 # sanbaiman. 喰い替え forbids the two tiles that make a set with the two shown (現物 and 筋). Riichi with
-# no draw of one's own left, not with the houtei tile; the sticks left at the end are 供託. The game
-# ends when the deal leaves South 4. 30,000 to start and to return, 10-30 uma, no oka.
+# no draw of one's own left, not with the houtei tile; the sticks left at the end are 供託. A wait whose
+# four tiles are all in the player's hand and melds is no tenpai (第52条6(3)). The game ends when the
+# deal leaves South 4. 30,000 to start and to return, 10-30 uma, no oka.
 # Not in the rule's text: no nagashi mangan, the pair of the double wind 2 fu (the leagues' comparison
 # table), tied players share their uma, riichi below 1,000 points (no bust).
 SAIKOUISEN = GameConfig(
@@ -142,7 +145,7 @@ SAIKOUISEN = GameConfig(
     allow_double_ron=False,
     enable_special_abortive_draw=False,
     enable_nagashi_mangan=False,
-    tenpai_counts_melded_copies=False,
+    tenpai_counts_melded_copies=True,
     enable_kiriage_mangan=True,
     enable_kazoe_yakuman=False,
     double_wind_pair_fu=2,
@@ -164,11 +167,12 @@ SAIKOUISEN = GameConfig(
     leftover_sticks_to_top=False,
 )
 
-# 日本プロ麻雀協会 公式ルール (https://npm2001.com/about/rule/). No red fives; ippatsu, kan dora and ura
+# 日本プロ麻雀協会 公式ルール and 競技規定 (https://npm2001.com/about/rule/, /about/regulations/). No red fives; ippatsu, kan dora and ura
 # dora (kan ura too), the kan's indicator turned over once the kan stands. One winner per discard (上家),
 # no abortive draw, no nagashi mangan, no pao; 7,700 and 11,600 are a mangan; the pair of the double
 # wind 2 fu; no 喰い替え. Riichi at any time, with no draw of one's own left. The dealer keeps the deal
 # on a win or tenpai, also at South 4; the game goes on below zero; the sticks left at the end are 供託.
+# A wait whose four tiles are all in the player's hand and melds is no tenpai (競技規定 第17条ハ).
 # 25,000 to start and 30,000 to return, uma +50 +10 -10 -30 (the oka in the 50), tied players share.
 # Not in the rule's text: no 数え役満 (the leagues' comparison table), riichi below 1,000 points.
 KYOUKAI = GameConfig(
@@ -180,7 +184,7 @@ KYOUKAI = GameConfig(
     allow_double_ron=False,
     enable_special_abortive_draw=False,
     enable_nagashi_mangan=False,
-    tenpai_counts_melded_copies=False,
+    tenpai_counts_melded_copies=True,
     enable_kiriage_mangan=True,
     enable_kazoe_yakuman=False,
     double_wind_pair_fu=2,
@@ -246,4 +250,3 @@ MLEAGUE = GameConfig(
 )
 
 RED = TENHOU
-NO_RED = TENHOU_NO_RED

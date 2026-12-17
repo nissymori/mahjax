@@ -115,7 +115,7 @@ Not configurable yet:
 
 ### Presets
 
-`mahjax.mahjong_4p.config` has whole configs to start from: `TENHOU` (`RED`) and `TENHOU_NO_RED` (`NO_RED`), and as examples `RENMEI`, `SAIKOUISEN`, `KYOUKAI` and `MLEAGUE`, after the rules that some Japanese professional leagues publish.
+`mahjax.mahjong_4p.config` has whole configs to start from: `RED` (`TENHOU`) and `NO_RED`, and as examples `RENMEI`, `SAIKOUISEN`, `KYOUKAI` and `MLEAGUE`, after the rules that some Japanese professional leagues publish.
 The examples are not official: each sets every field, with a comment on what it follows and on what it assumes where its rule book is silent.
 
 ```python

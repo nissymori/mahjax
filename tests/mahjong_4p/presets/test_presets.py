@@ -29,10 +29,11 @@ from mahjax.common.logic import (
     _ron,
     _start_next_round_or_end_game,
     _tsumo,
+    _will_dealer_continue,
 )
 from mahjax.common.meld import Meld
 from mahjax.common.tile import Tile
-from mahjax.mahjong_4p.config import KYOUKAI, MLEAGUE, RENMEI, SAIKOUISEN, TENHOU, TENHOU_NO_RED
+from mahjax.mahjong_4p.config import KYOUKAI, MLEAGUE, NO_RED, RENMEI, SAIKOUISEN, TENHOU
 from mahjax.mahjong_4p.env import Mahjong4p
 from mahjax.mahjong_4p.state import State, default_state
 
@@ -42,7 +43,7 @@ LEAGUES = [RENMEI, SAIKOUISEN, KYOUKAI, MLEAGUE]
 KAN = Tile.NUM_TILE_TYPE_WITH_RED  # a closed or added kan of tile type t is KAN + t
 NAME_OF = {
     TENHOU: "tenhou",
-    TENHOU_NO_RED: "tenhou_no_red",
+    NO_RED: "no_red",
     RENMEI: "renmei",
     SAIKOUISEN: "saikouisen",
     KYOUKAI: "kyoukai",
@@ -58,7 +59,7 @@ def _name(value):
 def test_the_envs_play_tenhous_presets() -> None:
     """``red_4p`` and ``no_red_4p`` play the Tenhou presets; the other presets are configs to pass."""
     assert mahjax.make("red_4p").game_config == TENHOU
-    assert mahjax.make("no_red_4p").game_config == TENHOU_NO_RED
+    assert mahjax.make("no_red_4p").game_config == NO_RED
     for preset in (RENMEI, SAIKOUISEN, KYOUKAI, MLEAGUE):
         env = Mahjong4p(game_config=preset)
         assert env.game_config is preset
@@ -175,7 +176,7 @@ DRAGONS = [(Action.PON, "5z", 2), (Action.PON, "6z", 3), (Action.OPEN_KAN, "7z",
     [
         # P1 wins a yakuman with one honba up; P3 deals; P2, who is liable, deals in the ron.
         (TENHOU, [0, 323, -323, 0], [0, 323, -323, 0]),
-        (TENHOU_NO_RED, [0, 323, -323, 0], [-81, 323, -81, -161]),  # no pao
+        (NO_RED, [0, 323, -323, 0], [-81, 323, -81, -161]),  # no pao
         (RENMEI, [0, 323, -323, 0], [0, 323, -323, 0]),
         (SAIKOUISEN, [0, 323, -323, 0], [-81, 323, -81, -161]),  # no pao
         (KYOUKAI, [0, 323, -323, 0], [-81, 323, -81, -161]),  # no pao
@@ -225,7 +226,7 @@ DRAGONS_ENDING_IN_A_CLOSED_KAN = [(Action.PON, "5z", 2), (Action.PON, "6z", 1), 
 
 @pytest.mark.parametrize(
     "preset, liable",
-    [(TENHOU, True), (TENHOU_NO_RED, False), (RENMEI, True), (SAIKOUISEN, False), (KYOUKAI, False), (MLEAGUE, True)],
+    [(TENHOU, True), (NO_RED, False), (RENMEI, True), (SAIKOUISEN, False), (KYOUKAI, False), (MLEAGUE, True)],
     ids=_name,
 )
 def test_a_closed_kan_counts_among_the_sets_that_make_pao(preset, liable: bool) -> None:
@@ -284,7 +285,7 @@ def test_riichi_by_the_tiles_left_in_the_live_wall(preset, offered) -> None:
     )
 
 
-@pytest.mark.parametrize("preset, offered", [(TENHOU, True), (TENHOU_NO_RED, False)] + [(p, False) for p in LEAGUES], ids=_name)
+@pytest.mark.parametrize("preset, offered", [(TENHOU, True), (NO_RED, False)] + [(p, False) for p in LEAGUES], ids=_name)
 def test_nine_terminals(preset, offered: bool) -> None:
     state = _init(State, jax.random.PRNGKey(0), preset)
     c_p = int(state.current_player)
@@ -292,7 +293,7 @@ def test_nine_terminals(preset, offered: bool) -> None:
     assert bool(_mask_after_draw(state, hand, jnp.int32(c_p), jnp.int8(tile("5m")), preset)[Action.KYUUSHU]) == offered
 
 
-@pytest.mark.parametrize("preset, double_ron", [(TENHOU, True), (TENHOU_NO_RED, False)] + [(p, False) for p in LEAGUES], ids=_name)
+@pytest.mark.parametrize("preset, double_ron", [(TENHOU, True), (NO_RED, False)] + [(p, False) for p in LEAGUES], ids=_name)
 def test_double_ron(preset, double_ron: bool) -> None:
     base = default_state()
     mask = base.players.legal_action_mask.at[0, Action.RON].set(True).at[1, Action.RON].set(True)
@@ -309,7 +310,30 @@ def test_double_ron(preset, double_ron: bool) -> None:
     assert bool(after.round_state.terminated_round) != double_ron
 
 
-@pytest.mark.parametrize("preset, nagashi", [(TENHOU, True), (TENHOU_NO_RED, True)] + [(p, False) for p in LEAGUES], ids=_name)
+@pytest.mark.parametrize(
+    "preset, tenpai",
+    [(TENHOU, True), (NO_RED, True), (RENMEI, False), (SAIKOUISEN, False), (KYOUKAI, False), (MLEAGUE, False)],
+    ids=_name,
+)
+def test_a_wait_on_the_fourth_tile_of_ones_own_pon(preset, tenpai: bool) -> None:
+    """P1 deals, ponned 7m off P3 and waits on the fourth 7m alone (7m 123p 456p 789s) at an exhaustive
+    draw. Tenhou counts the concealed hand only: tenpai. The melds count too, so no tenpai, in
+    最高位戦 (第52条6(3): 手牌および自己の副露牌で4枚使われている牌は「任意の1枚」を満たさない), in 協会
+    (競技規定 第17条ハ: 自己の手牌および副露牌でアガリ牌を使い切っているものはテンパイとならない), in Mリーグ
+    (第3章第11条2), and in 連盟, whose rule book is silent, as at a real table."""
+    base = with_hands(default_state(), {1: "7m 123p 456p 789s"})
+    state = _replace_state(
+        base,
+        dealer=jnp.int8(1),
+        melds=base.players.melds.at[1, 0].set(Meld.init(Action.PON, tile("7m"), 2)),
+        meld_counts=base.players.meld_counts.at[1].set(1),
+        has_nagashi_mangan=jnp.zeros(4, dtype=jnp.bool_),
+    )
+    assert _abortive_draw_normal(state, preset).rewards.tolist() == ([-10, 30, -10, -10] if tenpai else [0, 0, 0, 0])
+    assert bool(_will_dealer_continue(state, preset)) == tenpai
+
+
+@pytest.mark.parametrize("preset, nagashi", [(TENHOU, True), (NO_RED, True)] + [(p, False) for p in LEAGUES], ids=_name)
 def test_nagashi_mangan(preset, nagashi: bool) -> None:
     """P0 (the dealer) has a river of terminals and honors only; P1 is tenpai."""
     base = default_state()
