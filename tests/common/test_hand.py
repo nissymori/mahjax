@@ -40,6 +40,32 @@ def test_open_closed_added_kan_for_red_five_family() -> None:
     assert int(added_after[Tile.BLACK_FIVE["m"]]) == 0
 
 
+def test_four_black_fives_make_a_closed_kan_without_red_fives() -> None:
+    """A wall without red fives deals four black fives: the closed kan takes the four of them."""
+    for suit in "mps":
+        five = Tile.BLACK_FIVE[suit]
+        hand = jnp.zeros((Tile.NUM_TILE_TYPE_WITH_RED,), dtype=jnp.int8).at[five].set(4).at[0].set(1)
+        assert bool(Hand.can_closed_kan(hand, five))
+        after = Hand.closed_kan(hand, five)
+        assert int(after[five]) == 0 and int(after[Tile.RED_FIVE[suit]]) == 0
+        assert int(after.sum()) == int(hand.sum()) - 4
+        # Three black fives and no red one are a pon, not a kan.
+        assert not bool(Hand.can_closed_kan(hand.at[five].set(3), five))
+
+
+def test_no_red_offers_the_closed_kan_of_four_black_fives() -> None:
+    from mahjax.common.logic import _mask_after_draw, _replace_state
+    from mahjax.mahjong_4p.config import NO_RED
+    from mahjax.mahjong_4p.state import default_state
+
+    hand = jnp.zeros((Tile.NUM_TILE_TYPE_WITH_RED,), dtype=jnp.int8)
+    for tile in [13, 13, 13, 13, 0, 1, 2, 3, 4, 5, 24, 25, 26, 27]:  # 5555p 123m 456m 789s E
+        hand = hand.at[tile].add(1)
+    state = _replace_state(default_state(), current_player=jnp.int8(0), next_deck_ix=jnp.int32(60))
+    mask = _mask_after_draw(state, state.players.hand_with_red.at[0].set(hand), jnp.int32(0), jnp.int8(27), NO_RED)
+    assert bool(mask[Tile.NUM_TILE_TYPE_WITH_RED + 13])
+
+
 def test_can_ron_is_false_on_a_fifth_copy() -> None:
     """66 7777 99m EEE CC holds every 7m; a fifth one would carry into 6m and read 666 99m EEE CC."""
     hand = jnp.zeros((Tile.NUM_TILE_TYPE_WITH_RED,), dtype=jnp.int8)

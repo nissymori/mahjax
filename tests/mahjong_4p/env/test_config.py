@@ -12,27 +12,62 @@ from mahjax.mahjong_4p.env import Mahjong4p
 
 from ..helpers import compiled_env
 
+TENHOU_RULES = {
+    "use_red_fives": True,
+    "enable_ippatsu": True,
+    "enable_kan_dora": True,
+    "enable_ura_dora": True,
+    "kan_dora_at_once": False,
+    "allow_double_ron": True,
+    "enable_special_abortive_draw": True,
+    "enable_nagashi_mangan": True,
+    "tenpai_counts_melded_copies": False,
+    "enable_kiriage_mangan": False,
+    "enable_kazoe_yakuman": True,
+    "double_wind_pair_fu": 4,
+    "enable_pao": True,
+    "pao_four_kans": False,
+    "pao_own_yakuman_only": False,
+    "pao_liable_pays_honba": True,
+    "allow_suji_kuikae": False,
+    "riichi_min_live_draws": None,
+    "riichi_needs_1000": True,
+    "starting_points": None,
+    "return_points": None,
+    "uma": None,
+    "uki_uma": None,
+    "split_tied_uma": False,
+    "bust_ends_game": True,
+    "enable_agari_yame": True,
+    "enable_extra_rounds": True,
+    "leftover_sticks_to_top": True,
+}
+
 
 def test_presets_set_every_rule() -> None:
     assert GameConfig() == RED
-    assert dataclasses.asdict(RED) == {
-        "use_red_fives": True,
-        "allow_double_ron": True,
-        "enable_special_abortive_draw": True,
-        "enable_pao": True,
-        "enable_ippatsu": True,
-        "enable_kan_dora": True,
-        "enable_ura_dora": True,
-    }
+    assert dataclasses.asdict(RED) == TENHOU_RULES
     assert dataclasses.asdict(NO_RED) == {
+        **TENHOU_RULES,
         "use_red_fives": False,
         "allow_double_ron": False,
         "enable_special_abortive_draw": False,
         "enable_pao": False,
-        "enable_ippatsu": True,
-        "enable_kan_dora": True,
-        "enable_ura_dora": True,
     }
+
+
+def test_game_config_checks_the_kind_of_each_rule() -> None:
+    with pytest.raises(TypeError, match="double_wind_pair_fu"):
+        GameConfig(double_wind_pair_fu=True)
+    with pytest.raises(TypeError, match="starting_points"):
+        GameConfig(starting_points=30_000.0)
+    with pytest.raises(TypeError, match="uma"):
+        GameConfig(uma=(30_000, "10000"))
+    # A config file's lists become tuples, so the config stays hashable and static.
+    config = GameConfig(uma=[30_000, 10_000, -10_000, -30_000], uki_uma=[[1, 2], [3, 4]])
+    assert config.uma == (30_000, 10_000, -10_000, -30_000)
+    assert config.uki_uma == ((1, 2), (3, 4))
+    assert hash(config) == hash(GameConfig(**dataclasses.asdict(config)))
 
 
 def test_game_config_is_static() -> None:
