@@ -14,7 +14,7 @@ from mahjax.common.hand import Hand
 from mahjax.common.meld import EMPTY_MELD, Meld
 from mahjax.common.shanten import Shanten
 from mahjax.common.tile import River, Tile
-from mahjax.mahjong_3p.constants import MAX_DORA_INDICATORS, NUM_PLAYERS
+from mahjax.mahjong_3p.constants import MAX_DORA_INDICATORS, NORTH, NUM_PLAYERS
 from mahjax.mahjong_3p.state import State
 
 
@@ -154,11 +154,12 @@ def _observe(state: State) -> Dict[str, Array]:
       haitei line, the count the UI shows (``mahjax.ui.rules.Rules.remaining_draws``).
     - tiles_seen: (34,) int8, how many copies of each tile TYPE are already visible
       from this seat, [0, 4]. Own concealed hand + every river + every meld +
-      revealed dora indicators. Red fives fold into their type. A called tile is
-      counted once, not twice: rivers contribute only their non-called-away slots
-      (the tile stays in the discarder's river with a `called_away` bit while the
-      caller's meld also holds it). Derivable from `hand`/`river`/`melds` -- it is a
-      scatter-add, not a walk -- but provided directly since it costs nothing.
+      revealed dora indicators + the norths set aside via kita (each sits face-up
+      on the table and counts as a dora). Red fives fold into their type. A called
+      tile is counted once, not twice: rivers contribute only their non-called-away
+      slots (the tile stays in the discarder's river with a `called_away` bit while
+      the caller's meld also holds it). Derivable from `hand`/`river`/`melds` -- it is
+      a scatter-add, not a walk -- but provided directly since it costs nothing.
     - target: () int8, the tile a pending call/ron decision is about, -1 if none
     - last_player: () int8, relative seat of whoever acted last, -1 if none
     """
@@ -301,6 +302,12 @@ def _observe(state: State) -> Dict[str, Array]:
 
     dora_tile = state.round_state.dora_indicators.astype(jnp.int32)
     seen = _add(seen, Tile.to_tile_type(dora_tile), jnp.int32(1), dora_tile >= 0)
+    # The norths set aside via kita: face-up on the table in front of their owner,
+    # public for every seat, and each a dora. A kita'd north is in no hand, river,
+    # meld or indicator (the kita path subtracts it from the hand and never
+    # discards or melds it), so this adds without double-counting and the [0, 4]
+    # range holds.
+    seen = seen.at[NORTH].add(state.players.kita.astype(jnp.int32).sum())
     tiles_seen = seen.astype(jnp.int8)
 
     # Own wait table, SELF ONLY -- state holds all 4 rows but 3 are hidden. Read from
